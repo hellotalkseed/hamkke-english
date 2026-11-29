@@ -52,6 +52,7 @@ interface LessonDetail {
   lesson_page: string | null;
   class_instructions: string | null;
   class_info_updated_at: string | null;
+  class_info_inherited_from_previous_term?: boolean;
   class_info_inherited: boolean;
   class_info_inherited_from_lesson_number: number | null;
 
@@ -1341,7 +1342,7 @@ export default function LessonDetailsPage({
                 <p className="text-[11px] leading-5 text-[#7f8b80]">
                   Carried over from{" "}
                   <span className="font-medium text-[#5f7f64]">
-                    Lesson {lesson.class_info_inherited_from_lesson_number}
+                    {lesson.class_info_inherited_from_previous_term ? "Previous term, lesson " : "Lesson "}{lesson.class_info_inherited_from_lesson_number}
                   </span>
                   {lesson.class_info_updated_at
                     ? ` · Last saved ${formatLastUpdated(

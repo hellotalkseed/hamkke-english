@@ -1691,6 +1691,62 @@ export async function GET(
           | null;
     }
 
+    // HAMKKE_RENEWAL_CLASS_INFO: resolve live until this term has saved info.
+    let inheritedFromPreviousTerm = false;
+    if (!hasOwnClassInfo && !previousClassInfo) {
+      let sourceEnrollmentId = lesson.enrollment_id;
+      const visited = new Set<string>();
+      while (!previousClassInfo) {
+        if (visited.has(sourceEnrollmentId) || visited.size >= 32) {
+          throw new Error("Invalid renewal chain while loading class information.");
+        }
+        visited.add(sourceEnrollmentId);
+        const { data: sourceEnrollment, error: sourceError } = await admin
+          .from("enrollments").select("renewal_of")
+          .eq("id", sourceEnrollmentId).maybeSingle();
+        if (sourceError) throw sourceError;
+        if (!sourceEnrollment?.renewal_of) break;
+        sourceEnrollmentId = sourceEnrollment.renewal_of;
+
+        // Never inherit another participant's information in a shared package.
+        const { data: participant, error: participantError } = await admin
+          .from("enrollment_students").select("id")
+          .eq("enrollment_id", sourceEnrollmentId)
+          .eq("student_id", enrollmentStudent.student_id).maybeSingle();
+        if (participantError) throw participantError;
+        if (!participant) break;
+
+        const columns = "lesson_number,platform,class_link,material,lesson_page,class_instructions,class_info_updated_at";
+        const { data: finalLesson, error: finalError } = await admin
+          .from("lessons").select(columns)
+          .eq("enrollment_id", sourceEnrollmentId)
+          .eq("student_id", enrollmentStudent.student_id)
+          .order("lesson_number", { ascending: false })
+          .order("id", { ascending: false }).limit(1).maybeSingle();
+        if (finalError) throw finalError;
+        if (!finalLesson) break;
+        if (finalLesson.class_info_updated_at || finalLesson.platform ||
+            finalLesson.class_link || finalLesson.material ||
+            finalLesson.lesson_page || finalLesson.class_instructions) {
+          previousClassInfo = finalLesson as PreviousClassInfoRecord;
+        } else {
+          // Match the existing within-term inheritance, including saved blanks.
+          const { data: savedInfo, error: savedError } = await admin
+            .from("lessons").select(columns)
+            .eq("enrollment_id", sourceEnrollmentId)
+            .eq("student_id", enrollmentStudent.student_id)
+            .lt("lesson_number", finalLesson.lesson_number)
+            .not("class_info_updated_at", "is", null)
+            .order("lesson_number", { ascending: false })
+            .order("id", { ascending: false }).limit(1).maybeSingle();
+          if (savedError) throw savedError;
+          previousClassInfo = savedInfo as PreviousClassInfoRecord | null;
+        }
+        inheritedFromPreviousTerm = Boolean(previousClassInfo);
+      }
+    }
+
+
     const classInfoInherited =
       !hasOwnClassInfo &&
       Boolean(
@@ -1887,6 +1943,7 @@ export async function GET(
         class_info_updated_at:
           effectiveClassInfoUpdatedAt,
 
+        class_info_inherited_from_previous_term: inheritedFromPreviousTerm,
         class_info_inherited:
           classInfoInherited,
 
