@@ -1,3 +1,4 @@
+import { buildContactQRAttachments } from "@/lib/assessments/contactEmail";
 import { contactCopy, contactName as formatContactName, QR_BUCKET, QR_METHODS, requiredContactMethods, validateContactDrafts } from "@/lib/assessments/contactDetails";
 import { parseContactDrafts, prepareQRImages, saveContactDetails } from "@/lib/assessments/contactUploads";
 import { NextResponse } from "next/server";
@@ -1548,9 +1549,13 @@ export async function POST(
       escapeHtml(notes);
 
     const safeContactMethod = escapeHtml(formatContactName(preferredContact));
+    const qrAttachments = buildContactQRAttachments(contactDetails, preparedImages);
     const contactRows = Object.entries(contactDetails).map(([method, detail]) => ({
       label: formatContactName(method),
       value: detail.mode === "qr" ? contactCopy(locale).qrSaved : detail.value || "",
+      internalValue: detail.mode === "qr"
+        ? `QR code attached: ${method}-qr.${preparedImages[method].extension}`
+        : detail.value || "",
     }));
 
     const safeTimezone =
@@ -1575,6 +1580,8 @@ export async function POST(
           "hamkke.english@gmail.com",
 
         replyTo: email,
+
+        ...(qrAttachments.length ? { attachments: qrAttachments } : {}),
 
         subject:
           `New Free Assessment Booking — ${
@@ -1708,7 +1715,7 @@ export async function POST(
               : ""
           }
 
-          ${contactRows.map(row => `<p><strong>${escapeHtml(row.label)}:</strong> ${escapeHtml(row.value)}</p>`).join("")}
+          ${contactRows.map(row => `<p><strong>${escapeHtml(row.label)}:</strong> ${escapeHtml(row.internalValue)}</p>`).join("")}
 
           <hr />
 
@@ -1881,6 +1888,8 @@ export async function POST(
           "Assessment confirmation email error:",
           result.reason
         );
+      } else if (result.value.error) {
+        console.error("Assessment confirmation email rejected:", result.value.error);
       }
     }
 
