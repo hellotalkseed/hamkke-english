@@ -840,6 +840,7 @@ export default function TeacherLessonsPage({
           <p className="font-sans text-[11px] font-medium uppercase tracking-[0.16em] text-[#6F8F72]">Teacher Portal</p>
           <h1 className="mt-3 font-serif text-[38px] font-normal tracking-[-0.03em] sm:text-[46px]">My Lessons</h1>
           <p className="mt-2 font-serif text-[17px] text-[#74716B]">View your weekly teaching schedule and class records.</p>
+          <a href={`/${locale}/availability-print`} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex rounded-full bg-[#53765F] px-5 py-3 text-sm font-medium text-white hover:bg-[#365844]">Print availability</a>
         </div>
 
         <div className="mb-5 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">

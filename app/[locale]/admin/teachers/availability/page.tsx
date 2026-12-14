@@ -1076,6 +1076,7 @@ export default function TeacherAvailabilityPage() {
             <p className="mt-1 text-[11px] text-[#9A948C]">
               Philippine Time (PHT)
             </p>
+            <a href={`/${locale}/availability-print`} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex rounded-full bg-[#53765F] px-5 py-3 text-sm font-medium text-white hover:bg-[#365844]">Print availability</a>
 
             {loading ? (
               <div className="mt-12 text-center text-[13px] text-[#777]">

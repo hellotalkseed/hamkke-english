@@ -535,6 +535,7 @@ export default function TeachersManagement({
               Manage the teachers who teach
               your Hamkke students.
             </p>
+            <a href={`/${locale}/availability-print`} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex rounded-full bg-[#53765F] px-5 py-3 text-sm font-medium text-white hover:bg-[#365844]">Print availability</a>
           </div>
 
           <Link

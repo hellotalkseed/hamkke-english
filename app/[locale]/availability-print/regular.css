@@ -1,0 +1,35 @@
+.rg-title,.rg-key{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;margin:16px 0}
+.rg .rg-title h1{font-size:32px;margin:0 0 5px}
+.rg-title b{color:#31543e;background:#edf3e9;border:1px solid #cbdacb;border-radius:22px;padding:7px 15px}
+.rg-key{font-size:13px;justify-content:flex-start}
+.rg-key b:before{content:"";display:inline-block;width:12px;height:12px;background:#c8e5cf;border-left:3px solid #458261;vertical-align:-1px;margin-right:6px}
+.rg-scroll{overflow:auto}
+.rg .rg-table{min-width:660px;font:13px/1.1 Arial,sans-serif;font-variant-numeric:tabular-nums}
+.rg .rg-table :is(th,td){border:1px solid #dae2da;padding:0;text-align:center;height:26px}
+.rg .rg-table th:first-child{white-space:nowrap;width:13%;min-width:0}
+.rg .rg-table thead th{background:#f1f4ed;color:#365943;height:34px}
+.rg-table tbody th{font-size:12px;font-weight:400;color:#526359}
+.rg-table tbody tr:nth-child(even) th{background:#f8f8f4}
+.rg .rg-table .rg-open{background:#d6ebda;border-left:3px solid #568867;color:#1c4932;font-weight:bold;vertical-align:middle;box-shadow:inset -2px 0 white}
+.rg .rg-table .rg-busy{background:#fcf0ee;border-left:3px solid #e4b0aa;color:#9a524c;font-weight:bold}
+.rg-key b:nth-child(2):before{background:#fcf0ee;border-color:#e4b0aa}
+.rg-table thead small{display:block;font-size:10px;letter-spacing:0}
+.rg .rg-table td{font-size:12px}
+.rg-empty{padding:50px 0;text-align:center}
+@media print{
+ .rg-scroll{overflow:visible}
+ .rg .rg-title h1{font-size:26px}
+ .rg-title,.rg-key{margin:10px 0}
+ .rg-key{font-size:12px}
+ .rg .rg-table{min-width:0}
+ .rg .rg-table :is(th,td){height:23px}
+ .rg .rg-mid :is(th,td){height:18px}
+ .rg .rg-tight :is(th,td){height:14px}
+ .rg .rg-table thead th{height:30px}
+ .rg .rg-table tbody th,.rg .rg-table td{font-size:11px}
+ .rg footer{font-size:12px;margin-top:11px}
+}
+
+.rg .rg-table thead th{text-transform:none;letter-spacing:0}
+.rg footer{border-top:1px solid #ccd9cb;padding-top:10px;color:#3d5847}
+.rg[lang="ko"]{word-break:keep-all}
