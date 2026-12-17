@@ -19,7 +19,7 @@ export async function GET(_r:Request,{params}:Params) {
   const person=participant.data;
   const student=Array.isArray(person.students)?person.students[0]:person.students;
   const pkg=Array.isArray(person.enrollments)?person.enrollments[0]:person.enrollments;
-  const lessons=await db.from("lessons").select("material").eq("student_id",person.student_id).eq("enrollment_id",person.enrollment_id).eq("attendance_status","completed").order("lesson_date");
+  const lessons=await db.from("lessons").select("material,lesson_date").eq("student_id",person.student_id).eq("enrollment_id",person.enrollment_id).eq("attendance_status","completed").order("lesson_date");
   if(lessons.error) return NextResponse.json({error:"Unable to load package materials."},{status:500});
   const materials=[...new Set(lessons.data.map(lesson=>lesson.material?.trim()).filter(Boolean))];
   const defaults={format:"conversation-v1",studentName:student?.preferred_name||student?.full_name||"",packageName:pkg?.package_name||pkg?.enrollment_number||"",book:materials.join(", ")};
@@ -34,6 +34,14 @@ export async function GET(_r:Request,{params}:Params) {
     goals:saved.next_focus,comment:saved.teacher_note
   }} : !saved ? {status:"draft",term_assessment:defaults}
     : saved.status==="draft" && saved.term_assessment?.format==="conversation-v1" ? {...saved,term_assessment:{...defaults,...saved.term_assessment}} : saved;
+  // Use the learner’s own completed lessons, never the other participant's dates.
+  const dates=lessons.data.map(l=>l.lesson_date).filter(Boolean);
+  const term=report?.term_assessment;
+  if(term?.format==="conversation-v1" && !term.period?.trim() && dates.length){
+    const fmt=new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
+    const range=[dates[0],dates[dates.length-1]].map(d=>fmt.format(new Date(d+"T12:00:00Z")));
+    return NextResponse.json({report:{...report,term_assessment:{...term,period:[...new Set(range)].join(" – ")}},defaults});
+  }
   return NextResponse.json({report,defaults});
 }
 export async function PUT(request:Request,{params}:Params){const {enrollmentStudentId}=await params;const a=await access(enrollmentStudentId);if(a.error)return a.error;const body=await request.json();const status=body?.status==="completed"?"completed":"draft";const payload:any={enrollment_student_id:enrollmentStudentId,teacher_id:a.user!.id,status,updated_at:new Date().toISOString(),completed_at:status==="completed"?new Date().toISOString():null};if (!body.term_assessment) return NextResponse.json({error:"Reopen this draft in the end-of-term report editor."},{status:400});

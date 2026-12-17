@@ -1,0 +1,75 @@
+.hk-review{--ink:#224836;--rule:#d5dfd6;max-width:840px;margin:auto;padding:clamp(18px,5%,48px);font:15px/1.5 Arial,sans-serif;background:white;color:#273730;overflow-wrap:anywhere}
+.hk-review *{box-sizing:border-box}
+.hk-review :is(h1,h2,p,dl,dd,dt){margin:0}
+.hk-review :is(h1,h2){font:normal 24px/1.16 Georgia,serif;color:var(--ink);letter-spacing:-.02em;break-after:avoid}
+.hk-review h1{font-size:clamp(27px,4vw,36px);margin:20px 0 9px}
+.hk-review :is(small,.review-details dt){display:block;font:600 10px/1.35 Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#557361}
+.hk-review .review-brand,.hk-review .review-running{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;border-bottom:2px solid #70927a;padding-bottom:13px}
+.hk-review .review-brand>div:first-child{display:flex;align-items:center;gap:10px;font:25px Georgia,serif;color:#486e54}
+.hk-review .review-brand small{margin-top:4px;font-size:9px}
+.hk-review .review-period{text-align:right;font-size:13px}
+.hk-review .review-period span{display:block;color:#56685c;font-size:12px}
+.hk-review .review-title b{font:600 21px Georgia,serif}
+.hk-review .review-title span{border-left:1px solid #a7b8a6;margin-left:14px;padding-left:14px;font-size:14px}
+.hk-review .review-details{display:flex;gap:16px;border-block:1px solid var(--rule);margin:15px 0 19px;padding:11px 0;break-inside:avoid}
+.hk-review .review-details>div{flex:1;min-width:0}
+.hk-review .review-details dd{font-size:14px;margin-top:4px}
+.hk-review .review-details strong{color:var(--ink)}
+.hk-review .review-highlight{padding:15px 19px;background:#eff4ec;border-left:3px solid #789979;margin:0 0 21px}
+.hk-review :is(p,dd){white-space:pre-line;orphans:2;widows:2}
+.hk-review p{margin-top:8px}
+.hk-review .review-row{border-top:1px solid var(--rule);margin-top:11px;padding-top:10px;break-inside:avoid}
+.hk-review .review-row dt{font-size:1.04em;font-weight:bold;color:var(--ink);margin-bottom:4px;break-after:avoid}
+.hk-review .review-index{font:600 .85em Arial,sans-serif;color:#61816a;letter-spacing:.06em;margin-right:10px}
+.hk-review .review-running{display:none}
+.hk-review .review-continued h2{display:none}
+.hk-review .review-habits{margin:19px 0}
+.hk-review .review-goals{background:#f7f4eb;border-color:#b39658;margin-top:15px}
+.hk-review .review-note{margin-top:14px}
+.hk-review footer{margin-top:18px;border-top:1px solid var(--rule);padding-top:12px;break-inside:avoid}
+.hk-review footer strong{display:inline-block;margin-top:5px;font:italic 23px Georgia,serif;color:var(--ink)}
+.hk-review footer span{font-size:12px;color:#526759;margin-left:12px}
+.hk-review .ht-translation{display:block;font:normal .92em/1.48 Arial,sans-serif;text-transform:none;letter-spacing:normal;white-space:pre-line;color:#486554;margin-top:4px}
+@media screen and (max-width:600px){.hk-review .review-details{flex-direction:column;gap:9px}.hk-review .review-period{text-align:left}}
+
+/* Hamkke: paginate conversation reports in normal document flow */
+@media print {
+  html:has(.hamkke-term), body:has(.hamkke-term),
+  body *:has(.hamkke-term), body article.hamkke-progress-print.hamkke-term {
+    display:block!important;position:static!important;inset:auto!important;
+    height:auto!important;min-height:0!important;max-height:none!important;
+    width:auto!important;max-width:none!important;min-width:0!important;
+    overflow:visible!important;visibility:visible!important;
+    margin:0!important;padding:0!important;border:0!important;
+    background:white!important;box-shadow:none!important;transform:none!important;
+    contain:none!important;filter:none!important;break-inside:auto!important;
+  }
+  :is(body,body *):has(.hamkke-term) > :not(.hamkke-term):not(:has(.hamkke-term)) {display:none!important}
+
+  html:has(.hk-review),body:has(.hk-review),.hk-review{page:hamkkeReview}
+  .hk-review{font-size:10.7pt;line-height:1.4;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .hk-review h1{font-size:23pt;margin-top:15px}
+  .hk-review h2{font-size:16pt}
+  .hk-review .review-details dd{font-size:10pt}
+  .hk-review .review-continued{break-before:page}
+  .hk-review .review-running{display:flex;color:#476850;margin-bottom:17px;font-size:10pt}
+  .hk-review .review-continued h2{display:block}
+  .hk-review h2 small{display:inline;margin-left:8px}
+  .hk-review .review-title,.hk-review .review-brand{break-after:avoid}
+  .hk-review .review-note{break-after:avoid}
+}
+@page hamkkeReview {
+ size:A4 portrait;margin:15mm 16mm 19mm;
+ @bottom-left {content:"HAMKKE ENGLISH   /   hamkkeenglish.com";font:9pt Arial;color:#52705e}
+ @bottom-right {content:counter(page) "  /  " counter(pages);font:9pt Arial;color:#52705e}
+}
+
+@media print{
+  .hk-review.review-brief .review-row{padding-top:5px;margin-top:5px}
+  .hk-review.review-brief .review-highlight{padding:8px 13px;margin:8px 0}
+  .hk-review.review-brief .review-details{margin:8px 0;padding:7px 0}
+  .hk-review.review-brief h2{font-size:14pt}
+  .hk-review.review-brief footer{margin-top:8px;padding-top:6px}
+  .hk-review .review-continued h2 small{display:inline}
+  .hk-review .review-note p{widows:5}
+}

@@ -1,4 +1,5 @@
 "use client";
+import { useReportPrintTitle } from "@/components/reports/useReportPrintTitle";
 import ReportPreview from "@/components/reports/ReportPreview";
 import { ReportBrand, TermDocument, TermEditor } from "@/components/reports/TermAssessment";
 import { newConversationTerm, type TermAssessment } from "@/lib/reports/termAssessment";
@@ -104,6 +105,7 @@ function Editor({preview,defaults,participant,setTerm,attendance,report,canCompl
 
 function PrintableReport({studentName,teacherName,item}:{studentName:string;teacherName:string;item:HistoryItem}){
   const r=item.report!;
+  useReportPrintTitle(r.term_assessment?.studentName || studentName, r.completed_at, item.enrollment_number);
   if(r.term_assessment) return <TermDocument data={r.term_assessment} student={studentName} enrollment={item.enrollment_number} teacher={teacherName}/>;
   const numberedAreas=areas.map((area,index)=>({...area,number:String(index+1).padStart(2,"0")}));
   return <article className="hamkke-progress-print mx-auto max-w-[820px] bg-[#FFFDF9] px-8 py-10 text-[#302F2C] sm:px-12 sm:py-12 print:max-w-none print:bg-white print:p-0">

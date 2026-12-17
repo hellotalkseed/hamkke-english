@@ -1,4 +1,5 @@
 "use client";
+import { useReportPrintTitle } from "@/components/reports/useReportPrintTitle";
 import { ReportBrand, TermDocument } from "@/components/reports/TermAssessment";
 import type { TermAssessment } from "@/lib/reports/termAssessment";
 
@@ -7,6 +8,7 @@ import { useEffect, useState } from "react";
 import { Printer, X } from "lucide-react";
 
 export type PortalProgressReport = {
+  completed_at?: string | null;
   term_assessment?: TermAssessment | null;
   id: string;
   enrollment_number: string;
@@ -66,6 +68,7 @@ export default function PortalProgressReports({ studentName, reports, emptyText 
 }
 
 export function OfficialReport({ studentName, report, preview = false }: { studentName: string; report: PortalProgressReport; preview?: boolean }) {
+  useReportPrintTitle(report.term_assessment?.studentName || studentName, report.completed_at, report.enrollment_number);
   if(report.term_assessment) return <TermDocument data={report.term_assessment} student={studentName} enrollment={report.enrollment_number} teacher={report.teacher_name}/>;
   return <article className="hamkke-progress-print mx-auto max-w-[820px] bg-[#FFFDF9] px-8 py-10 text-[#302F2C] sm:px-12 sm:py-12 print:max-w-none print:bg-white print:p-0">
     <header className="border-b border-[#D8D2C9] pb-7"><div className="flex items-start justify-between gap-6"><div><ReportBrand/><h1 className="mt-3 font-serif text-[30px] leading-none">Progress Report</h1></div><span className="rounded-full border border-[#CBD3C8] px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#657361]">{preview ? "Draft" : "Completed"}</span></div></header>
