@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -34,22 +36,22 @@ export async function portalIdentity(studentId: string) {
 // regular teacher only when no actual/substitute teacher is recorded.
 export async function eligibleTeachers(studentId: string): Promise<FeedbackTeacher[]> {
   const { admin } = await portalIdentity(studentId);
-  const participants = await admin.from("enrollment_students").select("id, enrollment_id").eq("student_id", studentId);
-  const direct = await admin.from("enrollments").select("id").eq("student_id", studentId);
+  const participants = await readAllPages((pageStart, pageEnd) => admin.from("enrollment_students").select("id, enrollment_id", { count: "exact" }).eq("student_id", studentId).order("id", { ascending: true }).range(pageStart, pageEnd));
+  const direct = await readAllPages((pageStart, pageEnd) => admin.from("enrollments").select("id", { count: "exact" }).eq("student_id", studentId).order("id", { ascending: true }).range(pageStart, pageEnd));
   if (participants.error || direct.error) throw new Error("Unable to load enrollments.");
   const enrollmentIds = [...new Set([...(participants.data ?? []).map(r => r.enrollment_id as string), ...(direct.data ?? []).map(r => r.id as string)])];
   if (!enrollmentIds.length) return [];
-  const allParticipants = await admin.from("enrollment_students").select("enrollment_id, student_id").in("enrollment_id", enrollmentIds);
+  const allParticipants = await readAllPages((pageStart, pageEnd) => admin.from("enrollment_students").select("enrollment_id, student_id", { count: "exact" }).in("enrollment_id", enrollmentIds).order("id", { ascending: true }).range(pageStart, pageEnd));
   if (allParticipants.error) throw new Error("Unable to verify lesson participants.");
   const unambiguous = new Set(enrollmentIds.filter(id => {
     const members = (allParticipants.data ?? []).filter(p => p.enrollment_id === id);
     return members.length ? members.every(p => p.student_id === studentId) : (direct.data ?? []).some(e => e.id === id);
   }));
-  const lessons = await admin.from("lessons").select("enrollment_id, student_id, lesson_date, actual_teacher_id, substitute_teacher_id")
+  const lessons = await readAllPages((pageStart, pageEnd) => admin.from("lessons").select("enrollment_id, student_id, lesson_date, actual_teacher_id, substitute_teacher_id", { count: "exact" })
     .in("enrollment_id", enrollmentIds).eq("attendance_status", "completed")
-    .or(`student_id.eq.${studentId},student_id.is.null`);
+    .or(`student_id.eq.${studentId},student_id.is.null`).order("id", { ascending: true }).range(pageStart, pageEnd));
   const participantIds = (participants.data ?? []).map(r => r.id as string);
-  const assignments = participantIds.length ? await admin.from("teacher_assignments").select("enrollment_student_id, teacher_id, start_date, end_date").in("enrollment_student_id", participantIds) : { data: [], error: null };
+  const assignments = participantIds.length ? await readAllPages((pageStart, pageEnd) => admin.from("teacher_assignments").select("enrollment_student_id, teacher_id, start_date, end_date", { count: "exact" }).in("enrollment_student_id", participantIds).order("id", { ascending: true }).range(pageStart, pageEnd)) : { data: [], error: null };
   if (lessons.error || assignments.error) throw new Error("Unable to load completed lesson teachers.");
   const enrollmentByParticipant = new Map((participants.data ?? []).map(r => [r.id, r.enrollment_id]));
   const ids = new Set<string>();
@@ -62,7 +64,7 @@ export async function eligibleTeachers(studentId: string): Promise<FeedbackTeach
     }
   }
   if (!ids.size) return [];
-  const teachers = await admin.from("profiles").select("id, full_name").in("id", [...ids]).eq("role", "teacher").eq("status", "active");
+  const teachers = await readAllPages((pageStart, pageEnd) => admin.from("profiles").select("id, full_name", { count: "exact" }).in("id", [...ids]).eq("role", "teacher").eq("status", "active").order("id", { ascending: true }).range(pageStart, pageEnd));
   if (teachers.error) throw new Error("Unable to load teachers.");
   return (teachers.data ?? []).map(t => ({ id: String(t.id), name: t.full_name || "Teacher" }));
 }

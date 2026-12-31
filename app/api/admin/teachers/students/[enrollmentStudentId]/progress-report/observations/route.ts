@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -37,13 +39,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ enr
     if (participantError) return NextResponse.json({ error: participantError.message }, { status: 500 });
     if (!participant) return NextResponse.json({ error: "Enrollment participant not found." }, { status: 404 });
 
-    const { data: lessons, error: lessonsError } = await admin
+    const { data: lessons, error: lessonsError } = await readAllPages((pageStart, pageEnd) => admin
       .from("lessons")
-      .select("id, lesson_number, lesson_date, attendance_status, teacher_observation")
+      .select("id, lesson_number, lesson_date, attendance_status, teacher_observation", { count: "exact" })
       .eq("enrollment_id", participant.enrollment_id)
       .eq("student_id", participant.student_id)
       .order("lesson_date", { ascending: false })
-      .order("lesson_number", { ascending: false });
+      .order("lesson_number", { ascending: false }).order("id", { ascending: true }).range(pageStart, pageEnd));
     if (lessonsError) return NextResponse.json({ error: lessonsError.message }, { status: 500 });
 
     const observations = (lessons ?? [])

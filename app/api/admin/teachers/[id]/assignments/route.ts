@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -410,7 +412,7 @@ export async function GET(
     const {
       data: assignments,
       error: assignmentsError,
-    } = await supabase
+    } = await readAllPages((pageStart, pageEnd) => supabase
       .from("teacher_assignments")
       .select(
         `
@@ -421,13 +423,13 @@ export async function GET(
           end_date,
           status,
           created_at
-        `
+        `, { count: "exact" }
       )
       .eq("teacher_id", teacherId)
       .eq("status", "active")
       .order("created_at", {
         ascending: true,
-      });
+      }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (assignmentsError) {
       return NextResponse.json(
@@ -470,7 +472,7 @@ export async function GET(
     const {
       data: enrollmentStudents,
       error: enrollmentStudentsError,
-    } = await supabase
+    } = await readAllPages((pageStart, pageEnd) => supabase
       .from("enrollment_students")
       .select(
         `
@@ -490,9 +492,9 @@ export async function GET(
             status,
             lesson_duration
           )
-        `
+        `, { count: "exact" }
       )
-      .in("id", enrollmentStudentIds);
+      .in("id", enrollmentStudentIds).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (enrollmentStudentsError) {
       return NextResponse.json(
@@ -534,7 +536,7 @@ export async function GET(
       const {
         data: scheduleRows,
         error: schedulesError,
-      } = await supabase
+      } = await readAllPages((pageStart, pageEnd) => supabase
         .from("enrollment_schedules")
         .select(
           `
@@ -542,7 +544,7 @@ export async function GET(
             student_id,
             day_of_week,
             schedule_time
-          `
+          `, { count: "exact" }
         )
         .in(
           "enrollment_id",
@@ -557,7 +559,7 @@ export async function GET(
         })
         .order("schedule_time", {
           ascending: true,
-        });
+        }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
       if (schedulesError) {
         return NextResponse.json(
@@ -1044,7 +1046,7 @@ export async function POST(
     const {
       data: schedules,
       error: schedulesError,
-    } = await supabase
+    } = await readAllPages((pageStart, pageEnd) => supabase
       .from("enrollment_schedules")
       .select(
         `
@@ -1052,7 +1054,7 @@ export async function POST(
           student_id,
           day_of_week,
           schedule_time
-        `
+        `, { count: "exact" }
       )
       .eq(
         "enrollment_id",
@@ -1067,7 +1069,7 @@ export async function POST(
       })
       .order("schedule_time", {
         ascending: true,
-      });
+      }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (schedulesError) {
       return NextResponse.json(
@@ -1100,19 +1102,19 @@ export async function POST(
       data: availability,
       error:
         availabilityError,
-    } = await supabase
+    } = await readAllPages((pageStart, pageEnd) => supabase
       .from("teacher_availability")
       .select(
         `
           day_of_week,
           start_time,
           end_time
-        `
+        `, { count: "exact" }
       )
       .eq(
         "teacher_id",
         teacherId
-      );
+      ).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (availabilityError) {
       return NextResponse.json(

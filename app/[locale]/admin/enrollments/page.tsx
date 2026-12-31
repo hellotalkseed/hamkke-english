@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -34,7 +36,7 @@ export default async function EnrollmentsPage({
   const {
     data: enrollments,
     error,
-  } = await supabase
+  } = await readAllPages((pageStart, pageEnd) => supabase
     .from("enrollments")
     .select(`
       *,
@@ -44,10 +46,10 @@ export default async function EnrollmentsPage({
         preferred_name,
         country
       )
-    `)
+    `, { count: "exact" })
     .order("created_at", {
       ascending: false,
-    });
+    }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   return (
     <main

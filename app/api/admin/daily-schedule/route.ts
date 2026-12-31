@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -63,69 +65,7 @@ function getDayOfWeek(dateKey: string) {
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
 }
 
-function convertStudentTimeToPht(
-  lessonDate: string,
-  scheduleTime: string | null,
-  studentTimezone: string | null
-) {
-  if (!scheduleTime) return { date: lessonDate, time: null as string | null };
-  const timezone = studentTimezone || "Asia/Manila";
-
-  try {
-    const [year, month, day] = lessonDate.split("-").map(Number);
-    const [hours, minutes, seconds = 0] = scheduleTime.split(":").map(Number);
-    const probe = Date.UTC(year, month - 1, day, hours, minutes, seconds);
-
-    const formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    });
-
-    const parts = formatter.formatToParts(new Date(probe));
-    const part = (type: string) =>
-      Number(parts.find((item) => item.type === type)?.value || 0);
-
-    const asUtc = Date.UTC(
-      part("year"),
-      part("month") - 1,
-      part("day"),
-      part("hour"),
-      part("minute"),
-      part("second")
-    );
-
-    const actualUtc = probe - (asUtc - probe);
-
-    const pht = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Manila",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(new Date(actualUtc));
-
-    const p = (type: string) =>
-      pht.find((item) => item.type === type)?.value || "";
-
-    return {
-      date: `${p("year")}-${p("month")}-${p("day")}`,
-      time: `${p("hour")}:${p("minute")}`,
-    };
-  } catch {
-    return {
-      date: lessonDate,
-      time: normalizeTime(scheduleTime) || null,
-    };
-  }
-}
+import { convertStudentTimeToPht } from "@/lib/lessonClock";
 
 function fitsBlock(
   startTime: string,
@@ -198,31 +138,31 @@ export async function GET(request: Request) {
       additionalAvailabilityResult,
       activeAssignmentsResult,
     ] = await Promise.all([
-      admin
+      readAllPages((pageStart, pageEnd) => admin
         .from("lessons")
         .select(
-          "id, enrollment_id, student_id, lesson_number, lesson_date, schedule_time, duration, attendance_status, substitute_teacher_id"
+          "id, enrollment_id, student_id, lesson_number, lesson_date, schedule_time, duration, attendance_status, substitute_teacher_id", { count: "exact" }
         )
         .neq("attendance_status", "frozen")
         .gte("lesson_date", addDays(date, -1))
-        .lte("lesson_date", addDays(date, 1)),
-      admin
+        .lte("lesson_date", addDays(date, 1)).order("id", { ascending: true }).range(pageStart, pageEnd)),
+      readAllPages((pageStart, pageEnd) => admin
         .from("profiles")
-        .select("id, full_name, teacher_number")
+        .select("id, full_name, teacher_number", { count: "exact" })
         .eq("role", "teacher")
         .eq("status", "active")
-        .order("full_name"),
-      admin
+        .order("full_name").order("id", { ascending: true }).range(pageStart, pageEnd)),
+      readAllPages((pageStart, pageEnd) => admin
         .from("teacher_availability")
-        .select("teacher_id, day_of_week, start_time, end_time"),
-      admin
+        .select("teacher_id, day_of_week, start_time, end_time", { count: "exact" }).order("id", { ascending: true }).range(pageStart, pageEnd)),
+      readAllPages((pageStart, pageEnd) => admin
         .from("teacher_sub_availability")
-        .select("teacher_id, availability_date, start_time, end_time")
-        .eq("availability_date", date),
-      admin
+        .select("teacher_id, availability_date, start_time, end_time", { count: "exact" })
+        .eq("availability_date", date).order("id", { ascending: true }).range(pageStart, pageEnd)),
+      readAllPages((pageStart, pageEnd) => admin
         .from("teacher_assignments")
-        .select("id, enrollment_student_id, teacher_id, start_date, end_date, status")
-        .eq("status", "active"),
+        .select("id, enrollment_student_id, teacher_id, start_date, end_date, status", { count: "exact" })
+        .eq("status", "active").order("id", { ascending: true }).range(pageStart, pageEnd)),
     ]);
 
     for (const result of [
@@ -248,10 +188,10 @@ export async function GET(request: Request) {
     ] as string[];
 
     const { data: students, error: studentsError } = studentIds.length
-      ? await admin
+      ? await readAllPages((pageStart, pageEnd) => admin
           .from("students")
-          .select("id, student_number, full_name, preferred_name, timezone")
-          .in("id", studentIds)
+          .select("id, student_number, full_name, preferred_name, timezone", { count: "exact" })
+          .in("id", studentIds).order("id", { ascending: true }).range(pageStart, pageEnd))
       : { data: [], error: null };
 
     if (studentsError) throw new Error(studentsError.message);
@@ -292,18 +232,18 @@ export async function GET(request: Request) {
       schedulesResult,
     ] = await Promise.all([
       enrollmentIds.length && studentIds.length
-        ? admin
+        ? readAllPages((pageStart, pageEnd) => admin
             .from("enrollment_students")
-            .select("id, enrollment_id, student_id")
+            .select("id, enrollment_id, student_id", { count: "exact" })
             .in("enrollment_id", enrollmentIds)
-            .in("student_id", studentIds)
+            .in("student_id", studentIds).order("id", { ascending: true }).range(pageStart, pageEnd))
         : Promise.resolve({ data: [], error: null }),
       enrollmentIds.length && studentIds.length
-        ? admin
+        ? readAllPages((pageStart, pageEnd) => admin
             .from("enrollment_schedules")
-            .select("enrollment_id, student_id, day_of_week, schedule_time")
+            .select("enrollment_id, student_id, day_of_week, schedule_time", { count: "exact" })
             .in("enrollment_id", enrollmentIds)
-            .in("student_id", studentIds)
+            .in("student_id", studentIds).order("id", { ascending: true }).range(pageStart, pageEnd))
         : Promise.resolve({ data: [], error: null }),
     ]);
 
@@ -347,10 +287,10 @@ export async function GET(request: Request) {
 
     const { data: assignedEnrollmentStudents, error: assignedEsError } =
       assignedEsIds.length
-        ? await admin
+        ? await readAllPages((pageStart, pageEnd) => admin
             .from("enrollment_students")
-            .select("id, enrollment_id, student_id, enrollments(status)")
-            .in("id", assignedEsIds)
+            .select("id, enrollment_id, student_id, enrollments(status)", { count: "exact" })
+            .in("id", assignedEsIds).order("id", { ascending: true }).range(pageStart, pageEnd))
         : { data: [], error: null };
 
     if (assignedEsError) throw new Error(assignedEsError.message);
@@ -372,17 +312,17 @@ export async function GET(request: Request) {
       assignedStudentsResult,
     ] = await Promise.all([
       assignedEnrollmentIds.length && assignedStudentIds.length
-        ? admin
+        ? readAllPages((pageStart, pageEnd) => admin
             .from("enrollment_schedules")
-            .select("enrollment_id, student_id, day_of_week, schedule_time")
+            .select("enrollment_id, student_id, day_of_week, schedule_time", { count: "exact" })
             .in("enrollment_id", assignedEnrollmentIds)
-            .in("student_id", assignedStudentIds)
+            .in("student_id", assignedStudentIds).order("id", { ascending: true }).range(pageStart, pageEnd))
         : Promise.resolve({ data: [], error: null }),
       assignedStudentIds.length
-        ? admin
+        ? readAllPages((pageStart, pageEnd) => admin
             .from("students")
-            .select("id, timezone")
-            .in("id", assignedStudentIds)
+            .select("id, timezone", { count: "exact" })
+            .in("id", assignedStudentIds).order("id", { ascending: true }).range(pageStart, pageEnd))
         : Promise.resolve({ data: [], error: null }),
     ]);
 

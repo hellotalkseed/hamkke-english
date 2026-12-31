@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -553,24 +555,24 @@ export async function GET(
       substituteLessonsResult,
       assessmentBookingsResult,
     ] = await Promise.all([
-      admin
+      readAllPages((pageStart, pageEnd) => admin
         .from(
           "teacher_availability"
         )
         .select(
-          "teacher_id, day_of_week, start_time, end_time"
+          "teacher_id, day_of_week, start_time, end_time", { count: "exact" }
         )
         .eq(
           "teacher_id",
           teacherId
-        ),
+        ).order("id", { ascending: true }).range(pageStart, pageEnd)),
 
-      admin
+      readAllPages((pageStart, pageEnd) => admin
         .from(
           "teacher_sub_availability"
         )
         .select(
-          "teacher_id, availability_date, start_time, end_time"
+          "teacher_id, availability_date, start_time, end_time", { count: "exact" }
         )
         .eq(
           "teacher_id",
@@ -583,14 +585,14 @@ export async function GET(
         .lte(
           "availability_date",
           sourceEndDate
-        ),
+        ).order("id", { ascending: true }).range(pageStart, pageEnd)),
 
-      admin
+      readAllPages((pageStart, pageEnd) => admin
         .from(
           "teacher_assignments"
         )
         .select(
-          "id, enrollment_student_id, teacher_id, start_date, end_date, status"
+          "id, enrollment_student_id, teacher_id, start_date, end_date, status", { count: "exact" }
         )
         .eq(
           "teacher_id",
@@ -599,9 +601,9 @@ export async function GET(
         .eq(
           "status",
           "active"
-        ),
+        ).order("id", { ascending: true }).range(pageStart, pageEnd)),
 
-      admin
+      readAllPages((pageStart, pageEnd) => admin
         .from("lessons")
         .select(`
           id,
@@ -611,18 +613,18 @@ export async function GET(
           duration,
           student_id,
           substitute_teacher_id
-        `)
+        `, { count: "exact" })
         .eq(
           "substitute_teacher_id",
           teacherId
-        ),
+        ).order("id", { ascending: true }).range(pageStart, pageEnd)),
 
-      admin
+      readAllPages((pageStart, pageEnd) => admin
         .from(
           "assessment_bookings"
         )
         .select(
-          "teacher_id, assessment_date, assessment_time, status"
+          "teacher_id, assessment_date, assessment_time, status", { count: "exact" }
         )
         .eq(
           "teacher_id",
@@ -639,7 +641,7 @@ export async function GET(
         .lte(
           "assessment_date",
           sourceEndDate
-        ),
+        ).order("id", { ascending: true }).range(pageStart, pageEnd)),
     ]);
 
     if (
@@ -733,17 +735,17 @@ export async function GET(
       enrollmentStudentIds.length
     ) {
       const result =
-        await admin
+        await readAllPages((pageStart, pageEnd) => admin
           .from(
             "enrollment_students"
           )
           .select(
-            "id, enrollment_id, student_id"
+            "id, enrollment_id, student_id", { count: "exact" }
           )
           .in(
             "id",
             enrollmentStudentIds
-          );
+          ).order("id", { ascending: true }).range(pageStart, pageEnd));
 
       if (result.error) {
         throw new Error(
@@ -816,12 +818,12 @@ export async function GET(
       regularStudentIds.length
     ) {
       const result =
-        await admin
+        await readAllPages((pageStart, pageEnd) => admin
           .from(
             "enrollment_schedules"
           )
           .select(
-            "enrollment_id, student_id, day_of_week, schedule_time"
+            "enrollment_id, student_id, day_of_week, schedule_time", { count: "exact" }
           )
           .in(
             "enrollment_id",
@@ -830,7 +832,7 @@ export async function GET(
           .in(
             "student_id",
             regularStudentIds
-          );
+          ).order("id", { ascending: true }).range(pageStart, pageEnd));
 
       if (result.error) {
         throw new Error(
@@ -862,7 +864,7 @@ export async function GET(
       enrollmentIds.length
     ) {
       const result =
-        await admin
+        await readAllPages((pageStart, pageEnd) => admin
           .from("lessons")
           .select(`
             id,
@@ -872,7 +874,7 @@ export async function GET(
             schedule_time,
             duration,
             substitute_teacher_id
-          `)
+          `, { count: "exact" })
           .in(
             "enrollment_id",
             enrollmentIds
@@ -884,7 +886,7 @@ export async function GET(
           .lte(
             "lesson_date",
             sourceEndDate
-          );
+          ).order("id", { ascending: true }).range(pageStart, pageEnd));
 
       if (result.error) {
         throw new Error(
@@ -911,17 +913,17 @@ export async function GET(
       allStudentIds.length
     ) {
       const result =
-        await admin
+        await readAllPages((pageStart, pageEnd) => admin
           .from(
             "students"
           )
           .select(
-            "id, timezone"
+            "id, timezone", { count: "exact" }
           )
           .in(
             "id",
             allStudentIds
-          );
+          ).order("id", { ascending: true }).range(pageStart, pageEnd));
 
       if (result.error) {
         throw new Error(

@@ -1,5 +1,7 @@
 "use client";
 
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import {
   FormEvent,
   useEffect,
@@ -177,7 +179,7 @@ export default function NewPaymentPage() {
       setError("");
 
       const { data, error } =
-        await supabase
+        await readAllPages((pageStart, pageEnd) => supabase
           .from("enrollments")
           .select(`
             id,
@@ -190,10 +192,10 @@ export default function NewPaymentPage() {
               full_name,
               preferred_name
             )
-          `)
+          `, { count: "exact" })
           .order("created_at", {
             ascending: false,
-          });
+          }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
       if (error) {
         console.error(

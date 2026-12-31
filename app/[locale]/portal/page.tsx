@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { readTerm } from "@/lib/reports/termAssessment";
 import PortalFeedback from "@/components/feedback/PortalFeedback";
 import Image from "next/image";
@@ -230,9 +232,9 @@ export default async function PortalPage({ params, searchParams }: {
     const admin = createAdminClient();
     const enrollmentIds = packages.map((item) => item.enrollment_id).filter((id): id is string => Boolean(id));
     const [{ data: payments }, { data: contracts }, { data: enrollmentLessons }] = await Promise.all([
-      admin.from("payments").select("enrollment_id, amount, currency, payment_date, payment_method, status").in("enrollment_id", enrollmentIds),
-      admin.from("contracts").select("enrollment_id, contract_number, status, agreement_date, accepted_by_name, accepted_by_relationship").in("enrollment_id", enrollmentIds),
-      admin.from("lessons").select("id, enrollment_id, lesson_number, lesson_date, schedule_time, attendance_status, resolution").in("enrollment_id", enrollmentIds).order("lesson_date", { ascending: false }),
+      readAllPages((pageStart, pageEnd) => admin.from("payments").select("enrollment_id, amount, currency, payment_date, payment_method, status", { count: "exact" }).in("enrollment_id", enrollmentIds).order("id", { ascending: true }).range(pageStart, pageEnd)),
+      readAllPages((pageStart, pageEnd) => admin.from("contracts").select("enrollment_id, contract_number, status, agreement_date, accepted_by_name, accepted_by_relationship", { count: "exact" }).in("enrollment_id", enrollmentIds).order("id", { ascending: true }).range(pageStart, pageEnd)),
+      readAllPages((pageStart, pageEnd) => admin.from("lessons").select("id, enrollment_id, lesson_number, lesson_date, schedule_time, attendance_status, resolution", { count: "exact" }).in("enrollment_id", enrollmentIds).order("lesson_date", { ascending: false }).order("id", { ascending: true }).range(pageStart, pageEnd)),
     ]);
     const paymentByEnrollment = new Map((payments ?? []).map((row) => [row.enrollment_id, row]));
     const contractByEnrollment = new Map((contracts ?? []).map((row) => [row.enrollment_id, row]));
@@ -292,10 +294,10 @@ export default async function PortalPage({ params, searchParams }: {
     // The lesson IDs come from the authenticated portal RPC and are already scoped
     // to this portal account. Query notes only for those authorized lesson IDs.
     const admin = createAdminClient();
-    const { data: noteRows, error: notesError } = await admin
+    const { data: noteRows, error: notesError } = await readAllPages((pageStart, pageEnd) => admin
       .from("lessons")
-      .select("id, notes")
-      .in("id", attendanceRows.map((item) => item.id));
+      .select("id, notes", { count: "exact" })
+      .in("id", attendanceRows.map((item) => item.id)).order("id", { ascending: true }).range(pageStart, pageEnd));
     if (notesError) attendanceFailed = true;
     else for (const row of noteRows ?? []) {
       if (typeof row.notes === "string" && row.notes.trim()) lessonNotesById.set(row.id, row.notes.trim());
@@ -317,13 +319,13 @@ export default async function PortalPage({ params, searchParams }: {
   if (view === "reports" && !failed && selectedId && packages.length > 0) {
     const admin = createAdminClient();
     const enrollmentIds = packages.map((item) => item.enrollment_id).filter((id): id is string => Boolean(id));
-    const { data: participantRows } = await admin.from("enrollment_students").select("id, enrollment_id").eq("student_id", selectedId).in("enrollment_id", enrollmentIds);
+    const { data: participantRows } = await readAllPages((pageStart, pageEnd) => admin.from("enrollment_students").select("id, enrollment_id", { count: "exact" }).eq("student_id", selectedId).in("enrollment_id", enrollmentIds).order("id", { ascending: true }).range(pageStart, pageEnd));
     const participantIds = (participantRows ?? []).map((row) => row.id);
     if (participantIds.length > 0) {
-      const { data: reportRows } = await admin.from("progress_reports").select("*").in("enrollment_student_id", participantIds).eq("status", "completed");
-      const { data: assignmentRows } = await admin.from("teacher_assignments").select("enrollment_student_id, teacher_id").in("enrollment_student_id", participantIds);
+      const { data: reportRows } = await readAllPages((pageStart, pageEnd) => admin.from("progress_reports").select("*", { count: "exact" }).in("enrollment_student_id", participantIds).eq("status", "completed").order("id", { ascending: true }).range(pageStart, pageEnd));
+      const { data: assignmentRows } = await readAllPages((pageStart, pageEnd) => admin.from("teacher_assignments").select("enrollment_student_id, teacher_id", { count: "exact" }).in("enrollment_student_id", participantIds).order("id", { ascending: true }).range(pageStart, pageEnd));
       const teacherIds = [...new Set((assignmentRows ?? []).map((row) => row.teacher_id).filter(Boolean))];
-      const { data: teacherRows } = teacherIds.length ? await admin.from("profiles").select("id, full_name").in("id", teacherIds) : { data: [] as {id:string;full_name:string|null}[] };
+      const { data: teacherRows } = teacherIds.length ? await readAllPages((pageStart, pageEnd) => admin.from("profiles").select("id, full_name", { count: "exact" }).in("id", teacherIds).order("id", { ascending: true }).range(pageStart, pageEnd)) : { data: [] as {id:string;full_name:string|null}[] };
       const teacherById = new Map((teacherRows ?? []).map((row) => [row.id, row.full_name || "Hamkke Teacher"]));
       const assignmentByParticipant = new Map((assignmentRows ?? []).map((row) => [row.enrollment_student_id, row.teacher_id]));
       const participantById = new Map((participantRows ?? []).map((row) => [row.id, row.enrollment_id]));

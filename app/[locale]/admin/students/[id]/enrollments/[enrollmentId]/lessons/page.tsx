@@ -1,3 +1,6 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
+import { countConsumedEnrollmentLessons } from "@/lib/enrollmentLessonUsage";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -153,29 +156,7 @@ export default async function LessonsPage({
    * truth for valid records, but status semantics protect older rows
    * whose consumes_lesson flag may have been stored incorrectly.
    */
-  const consumedLessons = lessons.filter((lesson) => {
-    if (lesson.consumes_lesson === true) {
-      return true;
-    }
-
-    if (
-      lesson.attendance_status === "completed" ||
-      lesson.attendance_status === "no_show" ||
-      lesson.attendance_status === "late_cancellation"
-    ) {
-      return true;
-    }
-
-    if (
-      lesson.attendance_status ===
-        "unexpected_circumstance" &&
-      lesson.resolution === "counted_as_completed"
-    ) {
-      return true;
-    }
-
-    return false;
-  }).length;
+  const consumedLessons = countConsumedEnrollmentLessons(lessons);
 
   const remainingLessons = Math.max(
     enrollment.number_of_lessons - consumedLessons,
@@ -185,10 +166,10 @@ export default async function LessonsPage({
   /*
    * Determine whether this is a shared enrollment.
    */
-  const { data: enrollmentParticipants } = await supabase
+  const { data: enrollmentParticipants } = await readAllPages((pageStart, pageEnd) => supabase
     .from("enrollment_students")
-    .select("student_id")
-    .eq("enrollment_id", enrollmentId);
+    .select("student_id", { count: "exact" })
+    .eq("enrollment_id", enrollmentId).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   const isShared =
     (enrollmentParticipants?.length ?? 0) > 1 ||
@@ -201,18 +182,20 @@ export default async function LessonsPage({
    */
   let participantNameById: Record<string, string> = {};
 
-  if (isShared && enrollmentParticipants?.length) {
+  let zones: Record<string,string> = {};
+  if (enrollmentParticipants?.length || id) {
     const participantIds =
-      enrollmentParticipants.map(
+      (enrollmentParticipants?.length ? enrollmentParticipants : [{student_id:id}]).map(
         (participant) => participant.student_id
       );
 
-    const { data: students } = await supabase
+    const { data: students } = await readAllPages((pageStart, pageEnd) => supabase
       .from("students")
-      .select("id, full_name")
-      .in("id", participantIds);
+      .select("id, full_name, timezone", { count: "exact" })
+      .in("id", participantIds).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (students) {
+      zones = Object.fromEntries(students.map(s => [s.id, s.timezone]));
       participantNameById = Object.fromEntries(
         students.map((student) => [
           student.id,
@@ -433,6 +416,7 @@ export default async function LessonsPage({
             {lessons.length > 0 ? (
               lessons.map((lesson) => (
                 <LessonRow
+                  studentZone={zones[lesson.student_id || id] || null}
                   key={lesson.id}
                   lesson={lesson}
                   locale={locale}
@@ -507,6 +491,7 @@ function Summary({
 }
 
 function LessonRow({
+  studentZone,
   lesson,
   locale,
   studentId,
@@ -514,6 +499,7 @@ function LessonRow({
   isShared,
   participantNameById,
 }: {
+  studentZone: string | null;
   lesson: Lesson;
   locale: string;
   studentId: string;
@@ -574,7 +560,7 @@ function LessonRow({
           <div>
             <div className="flex flex-wrap items-center gap-3">
               <p className="font-serif text-[20px]">
-                {formatDate(lesson.lesson_date)}
+                {formatDate(lesson.lesson_date)} {lesson.schedule_time && <span className="font-sans text-sm"> · {lesson.schedule_time.slice(0,5)} · {studentZone || "Student local time"}</span>}
               </p>
 
               {isRescheduled && (
@@ -656,6 +642,7 @@ function LessonRow({
             }
             currentResolution={lesson.resolution}
             currentLessonDate={lesson.lesson_date}
+            studentZone={studentZone}
             currentScheduleTime={lesson.schedule_time}
           />
         </div>

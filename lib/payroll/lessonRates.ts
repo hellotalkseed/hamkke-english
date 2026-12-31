@@ -1,3 +1,4 @@
+import { payForDuration, supportsDuration } from "./durations";
 /** Shared by payroll previews, manual finalization and scheduled finalization. */
 export type ProgressionRate = {
   id: string; level: number; min_teaching_minutes: number;
@@ -20,7 +21,7 @@ export function calculateLessonRates(lessons: ProgressionLesson[], rates: Progre
   for (const lesson of payable) {
     if (seen.has(lesson.id)) throw new Error(`Duplicate payroll lesson: ${lesson.id}`);
     seen.add(lesson.id);
-    if (![25, 50].includes(lesson.duration)) throw new Error(`Unsupported payroll duration for lesson ${lesson.id}.`);
+    if (!supportsDuration(lesson.duration)) throw new Error(`Unsupported payroll duration (${lesson.duration} minutes) for lesson ${lesson.id}.`);
     if (!Number.isFinite(lesson.scheduled_at)) throw new Error(`Lesson ${lesson.id} needs a valid schedule time and student timezone before payroll can be calculated.`);
   }
   const completions = payable.filter(lesson => lesson.attendance_status === "completed")
@@ -34,7 +35,7 @@ export function calculateLessonRates(lessons: ProgressionLesson[], rates: Progre
       minutes += completions[completedIndex++].minutes;
     }
     const tier = [...active].reverse().find(rate => rate.min_teaching_minutes <= minutes)!;
-    const amount = lesson.duration === 25 ? tier.rate_25 : tier.rate_50;
+    const amount = payForDuration(tier, lesson.duration);
     byLesson.set(lesson.id, { rate: amount, amount, level: tier.level, qualifying_minutes_before: minutes });
   }
   return {

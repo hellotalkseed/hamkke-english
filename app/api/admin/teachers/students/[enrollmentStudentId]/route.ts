@@ -1,3 +1,6 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
+import { countConsumedEnrollmentLessons } from "@/lib/enrollmentLessonUsage";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -8,25 +11,7 @@ function one<T>(value: T | T[] | null): T | null {
   return Array.isArray(value) ? value[0] ?? null : value;
 }
 
-function convertStudentTimeToPht(date: string, time: string | null, timezone: string | null) {
-  if (!time) return { date, time: null as string | null };
-  const zone = timezone || "Asia/Manila";
-  try {
-    const [y, mo, d] = date.split("-").map(Number);
-    const [h, mi, s = 0] = time.split(":").map(Number);
-    const guess = Date.UTC(y, mo - 1, d, h, mi, s);
-    const source = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-    const parts = source.formatToParts(new Date(guess));
-    const part = (type: string) => Number(parts.find((p) => p.type === type)?.value || 0);
-    const represented = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"));
-    const actual = guess - (represented - guess);
-    const pht = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(actual));
-    const p = (type: string) => pht.find((x) => x.type === type)?.value || "";
-    return { date: `${p("year")}-${p("month")}-${p("day")}`, time: `${p("hour")}:${p("minute")}` };
-  } catch {
-    return { date, time: time.slice(0, 5) };
-  }
-}
+import { convertStudentTimeToPht } from "@/lib/lessonClock";
 
 export async function GET(_request: Request, { params }: Params) {
   try {
@@ -62,10 +47,10 @@ export async function GET(_request: Request, { params }: Params) {
       // Load the complete enrollment lesson track. This matters for shared
       // packages: Bin and Dasom consume the same 20-lesson package even though
       // each lesson still belongs to one participant through student_id.
-      admin.from("lessons").select("id, student_id, lesson_number, lesson_date, schedule_time, duration, attendance_status, consumes_lesson, resolution, material, lesson_page").eq("enrollment_id", participant.enrollment_id).order("lesson_date", { ascending: false }).order("schedule_time", { ascending: false }),
+      readAllPages((pageStart, pageEnd) => admin.from("lessons").select("id, student_id, lesson_number, lesson_date, schedule_time, duration, attendance_status, consumes_lesson, resolution, material, lesson_page", { count: "exact" }).eq("enrollment_id", participant.enrollment_id).order("lesson_date", { ascending: false }).order("schedule_time", { ascending: false }).order("id", { ascending: true }).range(pageStart, pageEnd)),
       // The recurring schedule remains participant-specific.
-      admin.from("enrollment_schedules").select("id, day_of_week, schedule_time").eq("enrollment_id", participant.enrollment_id).eq("student_id", participant.student_id).order("day_of_week", { ascending: true }).order("schedule_time", { ascending: true }),
-      admin.from("enrollment_students").select("id, student_id").eq("enrollment_id", participant.enrollment_id),
+      readAllPages((pageStart, pageEnd) => admin.from("enrollment_schedules").select("id, day_of_week, schedule_time", { count: "exact" }).eq("enrollment_id", participant.enrollment_id).eq("student_id", participant.student_id).order("day_of_week", { ascending: true }).order("schedule_time", { ascending: true }).order("id", { ascending: true }).range(pageStart, pageEnd)),
+      readAllPages((pageStart, pageEnd) => admin.from("enrollment_students").select("id, student_id", { count: "exact" }).eq("enrollment_id", participant.enrollment_id).order("id", { ascending: true }).range(pageStart, pageEnd)),
     ]);
     if (lessonsError) return NextResponse.json({ error: lessonsError.message }, { status: 500 });
     if (schedulesError) return NextResponse.json({ error: schedulesError.message }, { status: 500 });
@@ -104,20 +89,7 @@ export async function GET(_request: Request, { params }: Params) {
     // consumes_lesson is authoritative. For shared enrollments the balance is
     // intentionally enrollment-level (Bin + Dasom together), matching the
     // shared package model used by the owner/student records.
-    const used = (enrollmentLessons || []).filter((lesson: any) => {
-      // Keep this identical to Owner Admin -> Student Record -> Attendance & Lessons.
-      if (lesson.consumes_lesson === true) return true;
-      if (
-        lesson.attendance_status === "completed" ||
-        lesson.attendance_status === "no_show" ||
-        lesson.attendance_status === "late_cancellation"
-      ) return true;
-      if (
-        lesson.attendance_status === "unexpected_circumstance" &&
-        lesson.resolution === "counted_as_completed"
-      ) return true;
-      return false;
-    }).length;
+    const used = countConsumedEnrollmentLessons(enrollmentLessons ?? []);
     const total = enrollment.number_of_lessons || chronologicalEnrollmentLessons.length || 0;
 
     const nowParts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());

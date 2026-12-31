@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import Link from "next/link";
 import { Users } from "lucide-react";
 import { requireOwnerDataClient } from "@/lib/supabase/owner-data";
@@ -32,7 +34,7 @@ export default async function StudentsPage({
    */
 
   const { data: students, error: studentsError } =
-    await supabase
+    await readAllPages((pageStart, pageEnd) => supabase
       .from("students")
       .select(`
         id,
@@ -41,8 +43,8 @@ export default async function StudentsPage({
         preferred_name,
         country,
         timezone
-      `)
-      .order("created_at", { ascending: false });
+      `, { count: "exact" })
+      .order("created_at", { ascending: false }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   if (studentsError) {
     console.error(
@@ -70,7 +72,7 @@ export default async function StudentsPage({
    */
 
   const { data: enrollments, error: enrollmentsError } =
-    await supabase
+    await readAllPages((pageStart, pageEnd) => supabase
       .from("enrollments")
       .select(`
         id,
@@ -86,7 +88,7 @@ export default async function StudentsPage({
         enrollment_students (
           student_id
         )
-      `);
+      `, { count: "exact" }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   if (enrollmentsError) {
     console.error(

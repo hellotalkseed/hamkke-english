@@ -1,3 +1,6 @@
+import { supportsDuration } from "@/lib/payroll/durations";
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { calculateLessonRates } from "@/lib/payroll/lessonRates";
 import { loadPayrollLessons, loadPayrollRows } from "@/lib/payroll/loadPayrollLessons";
 import { NextResponse } from "next/server";
@@ -186,6 +189,7 @@ function getLessonCategory(
 ): LessonCategory | null {
   const duration = Number(lesson.duration);
 
+  // These six legacy columns are specific to 25/50. All durations are stored as exact lesson lines.
   if (duration !== 25 && duration !== 50) {
     return null;
   }
@@ -546,16 +550,16 @@ async function loadStudentNames(
   const {
     data: students,
     error: studentsError,
-  } = await admin
+  } = await readAllPages((pageStart, pageEnd) => admin
     .from("students")
     .select(
       `
         id,
         full_name,
         preferred_name
-      `
+      `, { count: "exact" }
     )
-    .in("id", studentIds);
+    .in("id", studentIds).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   if (studentsError) {
     throw new Error(
@@ -585,7 +589,7 @@ async function loadFrozenPayrollLessonBreakdown(
   const {
     data: snapshotRows,
     error: snapshotError,
-  } = await admin
+  } = await readAllPages((pageStart, pageEnd) => admin
     .from("teacher_payroll_lessons")
     .select(
       `
@@ -595,9 +599,9 @@ async function loadFrozenPayrollLessonBreakdown(
         resolution,
         rate,
         amount
-      `
+      `, { count: "exact" }
     )
-    .eq("payroll_id", payrollId);
+    .eq("payroll_id", payrollId).order("lesson_id", { ascending: true }).range(pageStart, pageEnd));
 
   if (snapshotError) {
     throw new Error(
@@ -617,7 +621,7 @@ async function loadFrozenPayrollLessonBreakdown(
   const {
     data: lessonRows,
     error: lessonRowsError,
-  } = await admin
+  } = await readAllPages((pageStart, pageEnd) => admin
     .from("lessons")
     .select(
       `
@@ -626,9 +630,9 @@ async function loadFrozenPayrollLessonBreakdown(
         student_id,
         lesson_number,
         lesson_date
-      `
+      `, { count: "exact" }
     )
-    .in("id", lessonIds);
+    .in("id", lessonIds).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   if (lessonRowsError) {
     throw new Error(
@@ -664,16 +668,16 @@ async function loadFrozenPayrollLessonBreakdown(
     const {
       data: students,
       error: studentsError,
-    } = await admin
+    } = await readAllPages((pageStart, pageEnd) => admin
       .from("students")
       .select(
         `
           id,
           full_name,
           preferred_name
-        `
+        `, { count: "exact" }
       )
-      .in("id", studentIds);
+      .in("id", studentIds).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (studentsError) {
       throw new Error(
@@ -821,16 +825,16 @@ async function loadFrozenPayrollHistoryBreakdowns(
     const {
       data: students,
       error: studentsError,
-    } = await admin
+    } = await readAllPages((pageStart, pageEnd) => admin
       .from("students")
       .select(
         `
           id,
           full_name,
           preferred_name
-        `
+        `, { count: "exact" }
       )
-      .in("id", studentIds);
+      .in("id", studentIds).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (studentsError) {
       throw new Error(
@@ -934,8 +938,7 @@ function getTeachingMinutesBefore(
         );
 
         if (
-          duration !== 25 &&
-          duration !== 50
+          !supportsDuration(duration)
         ) {
           return total;
         }
@@ -1105,7 +1108,7 @@ export async function GET() {
     const {
       data: rawPayrollHistory,
       error: payrollHistoryError,
-    } = await admin
+    } = await readAllPages((pageStart, pageEnd) => admin
       .from("teacher_payroll")
       .select(
         `
@@ -1134,7 +1137,7 @@ export async function GET() {
           received_by,
           created_at,
           updated_at
-        `
+        `, { count: "exact" }
       )
       .eq(
         "teacher_id",
@@ -1145,7 +1148,7 @@ export async function GET() {
         {
           ascending: false,
         }
-      );
+      ).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (payrollHistoryError) {
       console.error(
@@ -1415,7 +1418,7 @@ export async function GET() {
         .filter(isQualifyingTeachingLesson)
         .reduce((total, lesson) => {
           const duration = Number(lesson.duration);
-          return duration === 25 || duration === 50
+          return supportsDuration(duration)
             ? total + duration
             : total;
         }, 0);
@@ -1496,6 +1499,10 @@ export async function GET() {
         late_cancellation_50_count:
           displayCounts.late_cancellation_50_count,
 
+        payable_30_count: lessonBreakdown.filter(l => Number(l.duration) === 30).length,
+        payable_35_count: lessonBreakdown.filter(l => Number(l.duration) === 35).length,
+        payable_40_count: lessonBreakdown.filter(l => Number(l.duration) === 40).length,
+        payable_45_count: lessonBreakdown.filter(l => Number(l.duration) === 45).length,
         payable_25_count:
           payable25Count,
 

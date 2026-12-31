@@ -1,4 +1,8 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
+import { countConsumedEnrollmentLessons } from "@/lib/enrollmentLessonUsage";
 import { NextResponse } from "next/server";
+import { convertStudentTimeToPht } from "@/lib/lessonClock";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -467,7 +471,7 @@ async function createAutomaticRolloverLesson(
 
 
 async function syncEnrollmentCompletionStatus(
-  supabase: any,
+  supabase: ReturnType<typeof createAdminClient>,
   enrollmentId: string
 ) {
   const { data: enrollment, error: enrollmentError } = await supabase
@@ -483,17 +487,11 @@ async function syncEnrollmentCompletionStatus(
   // Never overwrite an explicitly cancelled enrollment.
   if (enrollment.status === "cancelled") return enrollment.status;
 
-  const { count, error: countError } = await supabase
-    .from("lessons")
-    .select("id", { count: "exact", head: true })
-    .eq("enrollment_id", enrollmentId)
-    .eq("consumes_lesson", true);
-
-  if (countError) {
-    throw new Error(`Unable to count consumed enrollment lessons: ${countError.message}`);
-  }
-
-  const consumedLessons = count ?? 0;
+  const usage = await readAllPages((from,to) => supabase.from("lessons")
+    .select("id, consumes_lesson, attendance_status, resolution", {count:"exact"})
+    .eq("enrollment_id",enrollmentId).order("id").range(from,to));
+  if (usage.error || !usage.data) throw new Error("Unable to verify enrollment usage.");
+  const consumedLessons = countConsumedEnrollmentLessons(usage.data);
   const packageLessons = Number(enrollment.number_of_lessons ?? 0);
   const nextStatus = packageLessons > 0 && consumedLessons >= packageLessons
     ? "completed"
@@ -527,6 +525,10 @@ export async function PATCH(
   const body = await request.json();
 
   const status = body.status as Status;
+  // Owner submissions are already in student local time. Never subtract the offset here.
+  if (body.resolution === "rescheduled" && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(String(body.schedule_time ?? ""))) {
+    return NextResponse.json({error:"Choose a valid student-local time."},{status:400});
+  }
 
   const resolution =
     body.resolution === null ||
@@ -994,6 +996,7 @@ export async function PATCH(
       student_id,
       lesson_number,
       lesson_date,
+      original_schedule_time,
       original_lesson_date,
       rescheduled_at,
       schedule_time,
@@ -1059,6 +1062,22 @@ export async function PATCH(
    * The assignment must also cover the lesson date so a later teacher
    * reassignment does not incorrectly claim an older lesson.
    */
+
+  if (resolution === "rescheduled") {
+    let participant = lesson.student_id;
+    if (!participant) {
+      const members = await supabase.from("enrollment_students").select("student_id").eq("enrollment_id", enrollmentId).limit(2);
+      if (members.error || members.data?.length !== 1) {
+        return NextResponse.json({error:"Check which student this lesson belongs to before rescheduling."},{status:409});
+      }
+      participant = members.data[0].student_id;
+    }
+    const zone = await supabase.from("students").select("timezone").eq("id", participant).single();
+    if (zone.error || !zone.data?.timezone || !lessonDate ||
+        !convertStudentTimeToPht(lessonDate,body.schedule_time,zone.data.timezone).time) {
+      return NextResponse.json({error:"Check this student's time zone and choose a valid local date and time."},{status:400});
+    }
+  }
 
   const isPayableOutcome =
     status === "completed" ||
@@ -1246,6 +1265,8 @@ export async function PATCH(
     notes: string | null;
     actual_teacher_id: string | null;
     original_lesson_date?: string | null;
+    schedule_time?: string;
+    original_schedule_time?: string | null;
     lesson_date?: string | null;
     rescheduled_at?: string | null;
   } = {
@@ -1276,6 +1297,8 @@ export async function PATCH(
 
     updateData.lesson_date =
       lessonDate;
+    updateData.original_schedule_time = lesson.original_schedule_time ?? lesson.schedule_time;
+    updateData.schedule_time = body.schedule_time;
 
     updateData.rescheduled_at =
       new Date().toISOString();

@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { submittedReport } from "@/lib/reports/ownerReport";
 import { formatDocumentStudentName } from "@/lib/formatDocumentStudentName";
 import ContractLink from "@/components/admin/ContractLink";
@@ -199,20 +201,20 @@ export default async function StudentPage({
       .eq("id", id)
       .maybeSingle(),
 
-    supabase
+    readAllPages((pageStart, pageEnd) => supabase
       .from("students")
       .select(`
         id,
         full_name,
         preferred_name
-      `)
+      `, { count: "exact" })
       .order("preferred_name", {
         ascending: true,
         nullsFirst: false,
       })
       .order("full_name", {
         ascending: true,
-      }),
+      }).order("id", { ascending: true }).range(pageStart, pageEnd)),
   ]);
 
   if (studentError) {
@@ -256,7 +258,7 @@ export default async function StudentPage({
     directEnrollmentsResult,
     sharedParticipantResult,
   ] = await Promise.all([
-    supabase
+    readAllPages((pageStart, pageEnd) => supabase
       .from("enrollments")
       .select(`
         id,
@@ -278,16 +280,16 @@ export default async function StudentPage({
         payment_method,
         payment_reference,
         created_at
-      `)
-      .eq("student_id", id),
+      `, { count: "exact" })
+      .eq("student_id", id).order("id", { ascending: true }).range(pageStart, pageEnd)),
 
-    supabase
+    readAllPages((pageStart, pageEnd) => supabase
       .from("enrollment_students")
       .select(`
         enrollment_id,
         student_id
-      `)
-      .eq("student_id", id),
+      `, { count: "exact" })
+      .eq("student_id", id).order("id", { ascending: true }).range(pageStart, pageEnd)),
   ]);
 
   if (directEnrollmentsResult.error) {
@@ -340,7 +342,7 @@ export default async function StudentPage({
     const {
       data: sharedRows,
       error: sharedEnrollmentError,
-    } = await supabase
+    } = await readAllPages((pageStart, pageEnd) => supabase
       .from("enrollments")
       .select(`
         id,
@@ -362,11 +364,11 @@ export default async function StudentPage({
         payment_method,
         payment_reference,
         created_at
-      `)
+      `, { count: "exact" })
       .in(
         "id",
         uniqueSharedEnrollmentIds
-      );
+      ).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (sharedEnrollmentError) {
       console.error(
@@ -429,7 +431,7 @@ export default async function StudentPage({
       schedulesResult,
       enrollmentStudentsResult,
     ] = await Promise.all([
-      supabase
+      readAllPages((pageStart, pageEnd) => supabase
         .from("lessons")
         .select(`
           id,
@@ -445,13 +447,13 @@ export default async function StudentPage({
           rescheduled_at,
           consumes_lesson,
           resolution
-        `)
+        `, { count: "exact" })
         .in("enrollment_id", enrollmentIds)
         .order("lesson_number", {
           ascending: true,
-        }),
+        }).order("id", { ascending: true }).range(pageStart, pageEnd)),
 
-      supabase
+      readAllPages((pageStart, pageEnd) => supabase
         .from("payments")
         .select(`
           id,
@@ -467,13 +469,13 @@ export default async function StudentPage({
           amount_received_php,
           amount_krw,
           amount_php
-        `)
+        `, { count: "exact" })
         .in("enrollment_id", enrollmentIds)
         .order("created_at", {
           ascending: false,
-        }),
+        }).order("id", { ascending: true }).range(pageStart, pageEnd)),
 
-      supabase
+      readAllPages((pageStart, pageEnd) => supabase
         .from("contracts")
         .select(`
           id,
@@ -483,13 +485,13 @@ export default async function StudentPage({
           agreement_date,
           created_at,
           updated_at
-        `)
+        `, { count: "exact" })
         .in("enrollment_id", enrollmentIds)
         .order("created_at", {
           ascending: false,
-        }),
+        }).order("id", { ascending: true }).range(pageStart, pageEnd)),
 
-      supabase
+      readAllPages((pageStart, pageEnd) => supabase
         .from("enrollment_schedules")
         .select(`
           id,
@@ -497,25 +499,25 @@ export default async function StudentPage({
           student_id,
           day_of_week,
           schedule_time
-        `)
+        `, { count: "exact" })
         .in("enrollment_id", enrollmentIds)
         .order("day_of_week", {
           ascending: true,
         })
         .order("schedule_time", {
           ascending: true,
-        }),
+        }).order("id", { ascending: true }).range(pageStart, pageEnd)),
 
-      supabase
+      readAllPages((pageStart, pageEnd) => supabase
         .from("enrollment_students")
         .select(`
           enrollment_id,
           student_id
-        `)
+        `, { count: "exact" })
         .in(
           "enrollment_id",
           enrollmentIds
-        ),
+        ).order("id", { ascending: true }).range(pageStart, pageEnd)),
     ]);
 
     if (lessonsResult.error) {
@@ -607,18 +609,18 @@ export default async function StudentPage({
     const {
       data: participantStudents,
       error: participantStudentsError,
-    } = await supabase
+    } = await readAllPages((pageStart, pageEnd) => supabase
       .from("students")
       .select(`
         id,
         full_name,
         preferred_name,
         timezone
-      `)
+      `, { count: "exact" })
       .in(
         "id",
         uniqueParticipantStudentIds
-      );
+      ).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (participantStudentsError) {
       console.error(
@@ -2183,6 +2185,8 @@ export default async function StudentPage({
                 {currentLessons.length > 0 ? (
                   currentLessons.map((lesson) => (
                     <LessonRow
+                      studentZone={lesson.student_id && lesson.student_id !== student.id
+                        ? participantTimezoneMap[lesson.student_id] || null : student.timezone}
                       key={lesson.id}
                       lesson={lesson}
                       locale={locale}
@@ -2341,12 +2345,14 @@ function PaymentHistoryRow({ payment }: {
 }
 
 function LessonRow({
+  studentZone,
   lesson,
   locale,
   studentId,
   enrollmentId,
   participantMap,
 }: {
+  studentZone: string | null;
   lesson: Lesson;
   locale: string;
   studentId: string;
@@ -2419,7 +2425,7 @@ function LessonRow({
                 <span>
                   {formatTime(
                     lesson.schedule_time
-                  )}
+                  )} · {studentZone || "Student local time"}
                 </span>
               )}
 
@@ -2482,6 +2488,7 @@ function LessonRow({
             currentNotes={lesson.notes}
             currentResolution={lesson.resolution}
             currentLessonDate={lesson.lesson_date}
+            studentZone={studentZone}
             currentScheduleTime={lesson.schedule_time}
           />}
         </div>

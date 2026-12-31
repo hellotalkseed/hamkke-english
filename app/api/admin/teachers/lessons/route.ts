@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -38,110 +40,7 @@ interface LessonRecord {
   substitute_teacher_id: string | null;
 }
 
-function convertStudentTimeToPhilippineTime(
-  lessonDate: string,
-  scheduleTime: string | null,
-  studentTimezone: string | null
-) {
-  if (!scheduleTime) {
-    return {
-      philippineDate: lessonDate,
-      philippineTime: null,
-      scheduledAtPhilippine: null,
-    };
-  }
-
-  const timezone = studentTimezone || "Asia/Manila";
-
-  try {
-    const [year, month, day] = lessonDate.split("-").map(Number);
-    const [hours, minutes, seconds = 0] =
-      scheduleTime.split(":").map(Number);
-
-    const formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    });
-
-    let utcTimestamp = Date.UTC(
-      year,
-      month - 1,
-      day,
-      hours,
-      minutes,
-      seconds
-    );
-
-    const parts = formatter.formatToParts(new Date(utcTimestamp));
-    const getPart = (type: string) =>
-      Number(parts.find((part) => part.type === type)?.value || 0);
-
-    const timezoneAsUtc = Date.UTC(
-      getPart("year"),
-      getPart("month") - 1,
-      getPart("day"),
-      getPart("hour"),
-      getPart("minute"),
-      getPart("second")
-    );
-
-    const actualUtcTimestamp =
-      utcTimestamp - (timezoneAsUtc - utcTimestamp);
-
-    const philippineFormatter = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Manila",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
-
-    const philippineParts =
-      philippineFormatter.formatToParts(new Date(actualUtcTimestamp));
-
-    const getPhilippinePart = (type: string) =>
-      philippineParts.find((part) => part.type === type)?.value || "";
-
-    const philippineDate = [
-      getPhilippinePart("year"),
-      getPhilippinePart("month"),
-      getPhilippinePart("day"),
-    ].join("-");
-
-    const philippineTime = [
-      getPhilippinePart("hour"),
-      getPhilippinePart("minute"),
-    ].join(":");
-
-    return {
-      philippineDate,
-      philippineTime,
-      scheduledAtPhilippine:
-        `${philippineDate}T${philippineTime}:00`,
-    };
-  } catch (error) {
-    console.error("Timezone conversion error:", {
-      lessonDate,
-      scheduleTime,
-      studentTimezone,
-      error,
-    });
-
-    return {
-      philippineDate: lessonDate,
-      philippineTime: scheduleTime.slice(0, 5),
-      scheduledAtPhilippine: null,
-    };
-  }
-}
+import { convertStudentTimeToPhilippineTime } from "@/lib/lessonClock";
 
 export async function GET() {
   try {
@@ -182,7 +81,7 @@ export async function GET() {
     }
 
     const { data: assignments, error: assignmentsError } =
-      await admin
+      await readAllPages((pageStart, pageEnd) => admin
         .from("teacher_assignments")
         .select(`
           id,
@@ -190,9 +89,9 @@ export async function GET() {
           start_date,
           end_date,
           status
-        `)
+        `, { count: "exact" })
         .eq("teacher_id", user.id)
-        .eq("status", "active");
+        .eq("status", "active").order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (assignmentsError) {
       return NextResponse.json(
@@ -208,7 +107,7 @@ export async function GET() {
     const {
       data: substituteLessons,
       error: substituteLessonsError,
-    } = await admin
+    } = await readAllPages((pageStart, pageEnd) => admin
       .from("lessons")
       .select(`
         id,
@@ -222,9 +121,9 @@ export async function GET() {
         consumes_lesson,
         actual_teacher_id,
         substitute_teacher_id
-      `)
+      `, { count: "exact" })
       .neq("attendance_status", "frozen")
-      .eq("substitute_teacher_id", user.id);
+      .eq("substitute_teacher_id", user.id).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (substituteLessonsError) {
       return NextResponse.json(
@@ -236,7 +135,7 @@ export async function GET() {
     let enrollmentStudents: EnrollmentStudentRecord[] = [];
 
     if (enrollmentStudentIds.length > 0) {
-      const { data, error } = await admin
+      const { data, error } = await readAllPages((pageStart, pageEnd) => admin
         .from("enrollment_students")
         .select(`
           id,
@@ -254,8 +153,8 @@ export async function GET() {
             package_name,
             status
           )
-        `)
-        .in("id", enrollmentStudentIds);
+        `, { count: "exact" })
+        .in("id", enrollmentStudentIds).order("id", { ascending: true }).range(pageStart, pageEnd));
 
       if (error) {
         return NextResponse.json(
@@ -288,7 +187,7 @@ export async function GET() {
         new Set(substituteKeys.map((key) => key.split(":")[1]))
       );
 
-      const { data, error } = await admin
+      const { data, error } = await readAllPages((pageStart, pageEnd) => admin
         .from("enrollment_students")
         .select(`
           id,
@@ -306,9 +205,9 @@ export async function GET() {
             package_name,
             status
           )
-        `)
+        `, { count: "exact" })
         .in("enrollment_id", substituteEnrollmentIds)
-        .in("student_id", substituteStudentIds);
+        .in("student_id", substituteStudentIds).order("id", { ascending: true }).range(pageStart, pageEnd));
 
       if (error) {
         return NextResponse.json(
@@ -347,7 +246,7 @@ export async function GET() {
     let regularLessons: LessonRecord[] = [];
 
     if (regularEnrollmentIds.length > 0) {
-      const { data, error } = await admin
+      const { data, error } = await readAllPages((pageStart, pageEnd) => admin
         .from("lessons")
         .select(`
           id,
@@ -361,12 +260,12 @@ export async function GET() {
           consumes_lesson,
           actual_teacher_id,
           substitute_teacher_id
-        `)
+        `, { count: "exact" })
         .neq("attendance_status", "frozen")
         .in("enrollment_id", regularEnrollmentIds)
         .order("lesson_date", { ascending: true })
         .order("schedule_time", { ascending: true })
-        .order("lesson_number", { ascending: true });
+        .order("lesson_number", { ascending: true }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
       if (error) {
         return NextResponse.json(
@@ -480,7 +379,7 @@ export async function GET() {
     const {
       data: assessmentRows,
       error: assessmentError,
-    } = await admin
+    } = await readAllPages((pageStart, pageEnd) => admin
       .from("assessment_bookings")
       .select(`
         id,
@@ -500,7 +399,7 @@ export async function GET() {
         assessment_time,
         status,
         teacher_observation
-      `)
+      `, { count: "exact" })
       .eq("teacher_id", user.id)
       .in("status", [
         "confirmed",
@@ -508,7 +407,7 @@ export async function GET() {
         "no_show",
       ])
       .order("assessment_date", { ascending: true })
-      .order("assessment_time", { ascending: true });
+      .order("assessment_time", { ascending: true }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (assessmentError) {
       return NextResponse.json(

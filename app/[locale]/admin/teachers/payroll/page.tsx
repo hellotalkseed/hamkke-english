@@ -2,7 +2,9 @@
 
 import PortalSignOut from "@/components/admin/PortalSignOut";
 
-import { categoryAmount, lessonRateLabel, type PayrollLine, type PayableStatus } from "@/lib/payroll/presentation";
+import { lessonRateLabel } from "@/lib/payroll/presentation";
+import { DurationTable, receiptTable } from "@/lib/payroll/DurationTable";
+import { payrollDurations, payForDuration } from "@/lib/payroll/durations";
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -317,30 +319,6 @@ function getTotalLessonCount(record: PayrollRecord) {
   );
 }
 
-function getPayable25Count(record: PayrollRecord) {
-  return (
-    record.completed_25_count +
-    record.no_show_25_count +
-    record.late_cancellation_25_count
-  );
-}
-
-function getPayable50Count(record: PayrollRecord) {
-  return (
-    record.completed_50_count +
-    record.no_show_50_count +
-    record.late_cancellation_50_count
-  );
-}
-
-function getAmount(count: number, rate: number) {
-  return count * rate;
-}
-
-/* ========================================================================= */
-/* PAGE                                                                      */
-/* ========================================================================= */
-
 export default function TeacherPayrollPage() {
   const params = useParams();
   const locale = String(params.locale);
@@ -583,18 +561,6 @@ export default function TeacherPayrollPage() {
     const breakdownRows = breakdown.map((lesson) => `
       <tr><td>${formatLessonDate(lesson.lesson_date)}</td><td>${lesson.student_name || "—"}</td><td class="center">${lesson.duration} min</td><td>${formatLessonStatus(lesson.attendance_status)}</td><td class="right">${formatCurrency(lesson.rate)}</td><td class="right">${formatCurrency(lesson.amount)}</td></tr>`).join("");
 
-    const total25 = getPayable25Count(record);
-    const total50 = getPayable50Count(record);
-
-    const completedAmount =
-      categoryAmount(record, payrollLines(record), "completed");
-
-    const noShowAmount =
-      categoryAmount(record, payrollLines(record), "no_show");
-
-    const lateAmount =
-      categoryAmount(record, payrollLines(record), "late_cancellation");
-
     printWindow.document.write(`
       <!DOCTYPE html>
 
@@ -773,86 +739,7 @@ export default function TeacherPayrollPage() {
             </div>
           </div>
 
-          <table>
-            <thead>
-              <tr>
-                <th>Lesson Type</th>
-                <th class="right">25 min</th>
-                <th class="right">50 min</th>
-                <th class="right">Amount</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              <tr>
-                <td>Completed</td>
-
-                <td class="right">
-                  ${record.completed_25_count}
-                </td>
-
-                <td class="right">
-                  ${record.completed_50_count}
-                </td>
-
-                <td class="right">
-                  ${formatCurrency(completedAmount)}
-                </td>
-              </tr>
-
-              <tr>
-                <td>No-Show</td>
-
-                <td class="right">
-                  ${record.no_show_25_count}
-                </td>
-
-                <td class="right">
-                  ${record.no_show_50_count}
-                </td>
-
-                <td class="right">
-                  ${formatCurrency(noShowAmount)}
-                </td>
-              </tr>
-
-              <tr>
-                <td>Late Cancellation</td>
-
-                <td class="right">
-                  ${record.late_cancellation_25_count}
-                </td>
-
-                <td class="right">
-                  ${record.late_cancellation_50_count}
-                </td>
-
-                <td class="right">
-                  ${formatCurrency(lateAmount)}
-                </td>
-              </tr>
-
-              <tr class="total">
-                <td>
-                  <strong>Total Payment</strong>
-                </td>
-
-                <td class="right">
-                  ${total25}
-                </td>
-
-                <td class="right">
-                  ${total50}
-                </td>
-
-                <td class="right">
-                  <strong>
-                    ${formatCurrency(record.gross_pay)}
-                  </strong>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          ${receiptTable(record,breakdown)}
 
           <div class="payment">
             <div>
@@ -1045,9 +932,13 @@ export default function TeacherPayrollPage() {
                     </p>
                   )}
                 </div>
-                <div className="text-right">
-                  <p className="font-serif text-[16px]">{lessonRateLabel(lessonBreakdown, 25, currentPayroll.compensation_rate.rate_25)} <span className="text-[11px] text-[#8A8780]">/ 25 min</span></p>
-                  <p className="mt-1 font-serif text-[16px]">{lessonRateLabel(lessonBreakdown, 50, currentPayroll.compensation_rate.rate_50)} <span className="text-[11px] text-[#8A8780]">/ 50 min</span></p>
+                <div className="grid grid-cols-2 gap-x-5 gap-y-1 text-right sm:grid-cols-3">
+                  {payrollDurations.map(minutes => (
+                    <p key={minutes} className="font-serif text-[16px]">
+                      {lessonRateLabel(lessonBreakdown, minutes, payForDuration(currentPayroll.compensation_rate, minutes))}
+                      <span className="block text-[11px] text-[#74716B]">{minutes} min</span>
+                    </p>
+                  ))}
                 </div>
               </div>
             </div>
@@ -1128,83 +1019,7 @@ export default function TeacherPayrollPage() {
             </p>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[620px] border-collapse">
-                <thead>
-                  <tr className="border-y border-[#DCD8D2]">
-                    <th className="px-3 py-3 text-left font-sans text-[8px] font-medium uppercase tracking-[0.12em] text-[#8A8A84]">
-                      Lesson type
-                    </th>
-
-                    <th className="px-3 py-3 text-right font-sans text-[8px] font-medium uppercase tracking-[0.12em] text-[#8A8A84]">
-                      25 min
-                    </th>
-
-                    <th className="px-3 py-3 text-right font-sans text-[8px] font-medium uppercase tracking-[0.12em] text-[#8A8A84]">
-                      Rate
-                    </th>
-
-                    <th className="px-3 py-3 text-right font-sans text-[8px] font-medium uppercase tracking-[0.12em] text-[#8A8A84]">
-                      50 min
-                    </th>
-
-                    <th className="px-3 py-3 text-right font-sans text-[8px] font-medium uppercase tracking-[0.12em] text-[#8A8A84]">
-                      Rate
-                    </th>
-
-                    <th className="px-3 py-3 text-right font-sans text-[8px] font-medium uppercase tracking-[0.12em] text-[#8A8A84]">
-                      Amount
-                    </th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  <PayrollRow
-                    label="Completed"
-                    count25={currentPayroll.completed_25_count}
-                    count50={currentPayroll.completed_50_count}
-                    rate25={currentPayroll.compensation_rate.rate_25}
-                    rate50={currentPayroll.compensation_rate.rate_50}
-                  lines={lessonBreakdown} status="completed" />
-
-                  <PayrollRow
-                    label="No-Show"
-                    count25={currentPayroll.no_show_25_count}
-                    count50={currentPayroll.no_show_50_count}
-                    rate25={currentPayroll.compensation_rate.rate_25}
-                    rate50={currentPayroll.compensation_rate.rate_50}
-                  lines={lessonBreakdown} status="no_show" />
-
-                  <PayrollRow
-                    label="Late Cancellation"
-                    count25={
-                      currentPayroll.late_cancellation_25_count
-                    }
-                    count50={
-                      currentPayroll.late_cancellation_50_count
-                    }
-                    rate25={currentPayroll.compensation_rate.rate_25}
-                    rate50={currentPayroll.compensation_rate.rate_50}
-                  lines={lessonBreakdown} status="late_cancellation" />
-
-                  <tr>
-                    <td className="px-3 pt-5 font-serif text-[16px]">
-                      <strong>Total Payment</strong>
-                    </td>
-
-                    <td
-                      colSpan={4}
-                      className="px-3 pt-5 text-right font-sans text-[9px] uppercase tracking-[0.1em] text-[#8A8A84]"
-                    >
-                      {currentPayroll.payable_25_count} × 25 min ·{" "}
-                      {currentPayroll.payable_50_count} × 50 min
-                    </td>
-
-                    <td className="px-3 pt-5 text-right font-serif text-[19px]">
-                      {formatCurrency(currentPayroll.gross_pay)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <DurationTable record={{...currentPayroll,...currentPayroll.compensation_rate}} lines={lessonBreakdown} />
             </div>
           </div>
 
@@ -1375,7 +1190,7 @@ export default function TeacherPayrollPage() {
                         </td>
 
                         <td className="px-5 py-4 text-right font-serif text-[15px]">
-                          {getTotalLessonCount(record)}
+                          {payrollLines(record).length || getTotalLessonCount(record)}
                         </td>
 
                         <td className="px-5 py-4 text-right font-serif text-[15px]">
@@ -1478,104 +1293,10 @@ export default function TeacherPayrollPage() {
 
             <div className="px-6 py-7 sm:px-8">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] border-collapse">
-                  <thead>
-                    <tr className="border-y border-[#DCD8D2]">
-                      <th className="px-3 py-3 text-left font-sans text-[8px] font-medium uppercase tracking-[0.1em] text-[#8A8A84]">
-                        Lesson type
-                      </th>
-
-                      <th className="px-3 py-3 text-right font-sans text-[8px] font-medium uppercase tracking-[0.1em] text-[#8A8A84]">
-                        25 min
-                      </th>
-
-                      <th className="px-3 py-3 text-right font-sans text-[8px] font-medium uppercase tracking-[0.1em] text-[#8A8A84]">
-                        50 min
-                      </th>
-
-                      <th className="px-3 py-3 text-right font-sans text-[8px] font-medium uppercase tracking-[0.1em] text-[#8A8A84]">
-                        Amount
-                      </th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    <ModalPayrollRow
-                      label="Completed"
-                      count25={selectedPayroll.completed_25_count}
-                      count50={selectedPayroll.completed_50_count}
-                      rate25={selectedPayroll.rate_25}
-                      rate50={selectedPayroll.rate_50}
-                    lines={payrollLines(selectedPayroll)} status="completed" />
-
-                    <ModalPayrollRow
-                      label="No-Show"
-                      count25={selectedPayroll.no_show_25_count}
-                      count50={selectedPayroll.no_show_50_count}
-                      rate25={selectedPayroll.rate_25}
-                      rate50={selectedPayroll.rate_50}
-                    lines={payrollLines(selectedPayroll)} status="no_show" />
-
-                    <ModalPayrollRow
-                      label="Late Cancellation"
-                      count25={
-                        selectedPayroll.late_cancellation_25_count
-                      }
-                      count50={
-                        selectedPayroll.late_cancellation_50_count
-                      }
-                      rate25={selectedPayroll.rate_25}
-                      rate50={selectedPayroll.rate_50}
-                    lines={payrollLines(selectedPayroll)} status="late_cancellation" />
-
-                    <tr>
-                      <td className="px-3 pt-5 font-serif text-[15px]">
-                        <strong>Total Payment</strong>
-                      </td>
-
-                      <td className="px-3 pt-5 text-right font-serif text-[14px]">
-                        <strong>
-                          {getPayable25Count(selectedPayroll)}
-                        </strong>
-                      </td>
-
-                      <td className="px-3 pt-5 text-right font-serif text-[14px]">
-                        <strong>
-                          {getPayable50Count(selectedPayroll)}
-                        </strong>
-                      </td>
-
-                      <td className="px-3 pt-5 text-right font-serif text-[17px]">
-                        <strong>
-                          {formatCurrency(selectedPayroll.gross_pay)}
-                        </strong>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                <DurationTable record={selectedPayroll} lines={payrollLines(selectedPayroll)} />
               </div>
 
-              <div className="mt-7 grid border-y border-[#DCD8D2] sm:grid-cols-3">
-                <div className="border-b border-[#E7E3DD] px-4 py-5 sm:border-b-0 sm:border-r">
-                  <p className="font-sans text-[8px] uppercase tracking-[0.1em] text-[#8A8A84]">
-                    25-minute rate
-                  </p>
-
-                  <p className="mt-2 font-serif text-[16px]">
-                    {lessonRateLabel(payrollLines(selectedPayroll), 25, selectedPayroll.rate_25)}
-                  </p>
-                </div>
-
-                <div className="border-b border-[#E7E3DD] px-4 py-5 sm:border-b-0 sm:border-r">
-                  <p className="font-sans text-[8px] uppercase tracking-[0.1em] text-[#8A8A84]">
-                    50-minute rate
-                  </p>
-
-                  <p className="mt-2 font-serif text-[16px]">
-                    {lessonRateLabel(payrollLines(selectedPayroll), 50, selectedPayroll.rate_50)}
-                  </p>
-                </div>
-
+              <div className="mt-7 border-y border-[#DCD8D2]">
                 <div className="px-4 py-5">
                   <p className="font-sans text-[8px] uppercase tracking-[0.1em] text-[#8A8A84]">
                     Status
@@ -1862,95 +1583,3 @@ function TeacherPortalSidebar({ locale, teacher }: { locale: string; teacher: Te
 /* ========================================================================= */
 /* PAYROLL ROW                                                               */
 /* ========================================================================= */
-
-function PayrollRow({
-  label,
-  count25,
-  count50,
-  rate25,
-  rate50,
-  lines,
-  status,
-}: {
-  label: string;
-  count25: number;
-  count50: number;
-  rate25: number;
-  rate50: number;
-  lines: PayrollLine[];
-  status: PayableStatus;
-}) {
-  const amount = lines.length ? lines.filter(line => line.attendance_status === status).reduce((sum, line) => sum + Math.round(line.amount * 100), 0) / 100 : getAmount(count25, rate25) + getAmount(count50, rate50);
-
-  return (
-    <tr className="border-b border-[#E7E3DD]">
-      <td className="px-3 py-4 font-serif text-[14px]">
-        {label}
-      </td>
-
-      <td className="px-3 py-4 text-right font-serif text-[14px]">
-        {count25}
-      </td>
-
-      <td className="px-3 py-4 text-right font-serif text-[13px] text-[#8A8780]">
-        {lessonRateLabel(lines.filter(line => line.attendance_status === status), 25, rate25)}
-      </td>
-
-      <td className="px-3 py-4 text-right font-serif text-[14px]">
-        {count50}
-      </td>
-
-      <td className="px-3 py-4 text-right font-serif text-[13px] text-[#8A8780]">
-        {lessonRateLabel(lines.filter(line => line.attendance_status === status), 50, rate50)}
-      </td>
-
-      <td className="px-3 py-4 text-right font-serif text-[14px]">
-        {formatCurrency(amount)}
-      </td>
-    </tr>
-  );
-}
-
-/* ========================================================================= */
-/* MODAL ROW                                                                 */
-/* ========================================================================= */
-
-function ModalPayrollRow({
-  label,
-  count25,
-  count50,
-  rate25,
-  rate50,
-  lines,
-  status,
-}: {
-  label: string;
-  count25: number;
-  count50: number;
-  rate25: number;
-  rate50: number;
-  lines: PayrollLine[];
-  status: PayableStatus;
-}) {
-  const amount = lines.length ? lines.filter(line => line.attendance_status === status).reduce((sum, line) => sum + Math.round(line.amount * 100), 0) / 100 : getAmount(count25, rate25) + getAmount(count50, rate50);
-
-  return (
-    <tr className="border-b border-[#E7E3DD]">
-      <td className="px-3 py-4 font-serif text-[13px]">
-        {label}
-      </td>
-
-      <td className="px-3 py-4 text-right font-serif text-[13px]">
-        {count25}
-      </td>
-
-      <td className="px-3 py-4 text-right font-serif text-[13px]">
-        {count50}
-      </td>
-
-      <td className="px-3 py-4 text-right font-serif text-[13px]">
-        {formatCurrency(amount)}
-      </td>
-    </tr>
-  );
-}

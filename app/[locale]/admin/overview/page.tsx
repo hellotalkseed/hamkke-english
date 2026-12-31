@@ -1,7 +1,9 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import Link from "next/link";
 import { requireOwnerDataClient } from "@/lib/supabase/owner-data";
 import SearchFilters from "./SearchFilters";
-import { lessonConsumesPackage } from "@/lib/enrollmentLessonUsage";
+import { enrollmentReview } from "@/lib/enrollmentReview";
 
 interface OverviewPageProps {
   params: Promise<{
@@ -15,6 +17,9 @@ interface OverviewPageProps {
 }
 
 interface LessonRow {
+  lesson_date: string;
+  schedule_time: string | null;
+  duration: number | null;
   id: string;
   enrollment_id: string;
   student_id: string | null;
@@ -24,6 +29,7 @@ interface LessonRow {
 }
 
 interface EnrollmentRow {
+  enrollment_number: string;
   id: string;
   student_id: string | null;
   package_name: string | null;
@@ -49,6 +55,7 @@ interface EnrollmentScheduleRow {
 }
 
 interface StudentRow {
+  timezone: string | null;
   id: string;
   student_number: string | number | null;
   full_name: string;
@@ -348,17 +355,18 @@ export default async function OverviewPage({
   const {
     data: students,
     error: studentsError,
-  } = await supabase
+  } = await readAllPages((pageStart, pageEnd) => supabase
     .from("students")
     .select(`
       id,
+      timezone,
       student_number,
       full_name,
       preferred_name
-    `)
+    `, { count: "exact" })
     .order("created_at", {
       ascending: false,
-    });
+    }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   if (studentsError) {
     console.error(
@@ -381,11 +389,12 @@ export default async function OverviewPage({
   const {
     data: enrollments,
     error: enrollmentsError,
-  } = await supabase
+  } = await readAllPages((pageStart, pageEnd) => supabase
     .from("enrollments")
     .select(`
       id,
       student_id,
+      enrollment_number,
       package_name,
       number_of_lessons,
       status,
@@ -393,7 +402,7 @@ export default async function OverviewPage({
       created_at,
       schedule_days,
       schedule_time
-    `);
+    `, { count: "exact" }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   if (enrollmentsError) {
     console.error(
@@ -417,12 +426,12 @@ export default async function OverviewPage({
     data: enrollmentStudents,
     error:
       enrollmentStudentsError,
-  } = await supabase
+  } = await readAllPages((pageStart, pageEnd) => supabase
     .from("enrollment_students")
     .select(`
       enrollment_id,
       student_id
-    `);
+    `, { count: "exact" }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   if (enrollmentStudentsError) {
     console.error(
@@ -444,12 +453,13 @@ export default async function OverviewPage({
 
   // Count the shared package once, across all participants. Continue even
   // after a short page because the server may cap the requested page size.
-  const usedByEnrollment = new Map<string, number>();
+  const review = enrollmentReview(studentRows, enrollmentRows, enrollmentStudentRows, Date.now());
+  const usedByEnrollment = review.used;
   let afterLessonId = "";
   while (true) {
     let query = supabase
       .from("lessons")
-      .select("id, enrollment_id, student_id, consumes_lesson, attendance_status, resolution")
+      .select("id, enrollment_id, student_id, consumes_lesson, attendance_status, resolution, lesson_date, schedule_time, duration")
       .order("id", { ascending: true })
       .limit(500);
     if (afterLessonId) query = query.gt("id", afterLessonId);
@@ -461,11 +471,7 @@ export default async function OverviewPage({
     }
     const batch = data as LessonRow[];
     if (!batch.length) break;
-    for (const lesson of batch) {
-      if (!lessonConsumesPackage(lesson)) continue;
-      const key = lesson.enrollment_id;
-      usedByEnrollment.set(key, (usedByEnrollment.get(key) ?? 0) + 1);
-    }
+    for (const lesson of batch) review.add(lesson);
     const last = batch[batch.length - 1].id;
     if (!last || last === afterLessonId) throw new Error("Unable to advance lesson page.");
     afterLessonId = last;
@@ -479,7 +485,7 @@ export default async function OverviewPage({
     data: enrollmentSchedules,
     error:
       enrollmentSchedulesError,
-  } = await supabase
+  } = await readAllPages((pageStart, pageEnd) => supabase
     .from("enrollment_schedules")
     .select(`
       id,
@@ -487,7 +493,7 @@ export default async function OverviewPage({
       student_id,
       day_of_week,
       schedule_time
-    `);
+    `, { count: "exact" }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   if (enrollmentSchedulesError) {
     console.error(
@@ -510,18 +516,18 @@ export default async function OverviewPage({
   const {
     data: payments,
     error: paymentsError,
-  } = await supabase
+  } = await readAllPages((pageStart, pageEnd) => supabase
     .from("payments")
     .select(`
       id,
       amount_php,
       payment_date,
       status
-    `)
+    `, { count: "exact" })
     .eq("status", "paid")
     .order("payment_date", {
       ascending: true,
-    });
+    }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   if (paymentsError) {
     console.error(
@@ -744,6 +750,7 @@ export default async function OverviewPage({
   const normalizedNumberSearch =
     numberSearch.replace(/\D/g, "");
 
+  const scheduleWarnings = review.warnings();
   const filteredStudentRows =
     studentRows.filter((student) => {
       const enrollmentsForStudent =
@@ -1558,6 +1565,22 @@ export default async function OverviewPage({
         {/* ================================================================= */}
         {/* SEARCH + FILTERS                                                  */}
         {/* ================================================================= */}
+
+        {scheduleWarnings.length > 0 && (
+          <aside aria-label="Schedules to review" className="mb-6 rounded-2xl border border-[#E3CCA0] bg-[#FFF9EC] px-5 py-4 text-sm text-[#68491E]">
+            <h3 className="font-semibold">Schedules to review ({scheduleWarnings.length})</h3>
+            <ul className="mt-2 space-y-2">
+              {scheduleWarnings.map(item => (
+                <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span><strong>{item.names || item.number}</strong> · {item.number} · {item.left} {item.left === 1 ? "lesson" : "lessons"} left. {item.uncertain ? "Check the lesson time or time zone." : "No upcoming class scheduled."}</span>
+                  <Link className="font-medium underline underline-offset-4" href={item.studentId
+                    ? "/" + locale + "/admin/students/" + item.studentId + "/enrollments/" + item.id + "/lessons"
+                    : "/" + locale + "/admin/enrollments"}>Review lessons →</Link>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
 
         <SearchFilters
           locale={locale}

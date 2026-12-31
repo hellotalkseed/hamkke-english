@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -60,7 +62,7 @@ export async function GET() {
     const {
       data: enrollmentStudents,
       error: enrollmentStudentsError,
-    } = await admin
+    } = await readAllPages((pageStart, pageEnd) => admin
       .from("enrollment_students")
       .select(`
         id,
@@ -79,8 +81,8 @@ export async function GET() {
           status,
           lesson_duration
         )
-      `)
-      .order("id", { ascending: true });
+      `, { count: "exact" })
+      .order("id", { ascending: true }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (enrollmentStudentsError) {
       return NextResponse.json(
@@ -100,10 +102,10 @@ export async function GET() {
     const {
       data: activeAssignments,
       error: activeAssignmentsError,
-    } = await admin
+    } = await readAllPages((pageStart, pageEnd) => admin
       .from("teacher_assignments")
-      .select("enrollment_student_id")
-      .eq("status", "active");
+      .select("enrollment_student_id", { count: "exact" })
+      .eq("status", "active").order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (activeAssignmentsError) {
       return NextResponse.json(
@@ -191,7 +193,7 @@ export async function GET() {
       const {
         data: scheduleRows,
         error: schedulesError,
-      } = await admin
+      } = await readAllPages((pageStart, pageEnd) => admin
         .from("enrollment_schedules")
         .select(
           `
@@ -199,7 +201,7 @@ export async function GET() {
             student_id,
             day_of_week,
             schedule_time
-          `
+          `, { count: "exact" }
         )
         .in("enrollment_id", enrollmentIds)
         .in("student_id", studentIds)
@@ -208,7 +210,7 @@ export async function GET() {
         })
         .order("schedule_time", {
           ascending: true,
-        });
+        }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
       if (schedulesError) {
         return NextResponse.json(

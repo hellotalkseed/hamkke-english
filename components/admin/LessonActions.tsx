@@ -1,5 +1,6 @@
 "use client";
 
+// Hamkke: verified schedule and package reads
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -9,7 +10,10 @@ import {
   X,
 } from "lucide-react";
 
+import { convertStudentTimeToPht, lessonClockLabel } from "@/lib/lessonClock";
+
 interface LessonActionsProps {
+  studentZone?: string | null;
   locale: string;
   studentId: string;
   enrollmentId: string;
@@ -38,6 +42,7 @@ type Resolution =
   | null;
 
 export default function LessonActions({
+  studentZone,
   studentId,
   enrollmentId,
   lessonId,
@@ -47,6 +52,11 @@ export default function LessonActions({
   currentLessonDate,
   currentScheduleTime,
 }: LessonActionsProps) {
+  const preview = (date: string, time: string) => {
+    if (!date || !time || !studentZone) return null;
+    const p = convertStudentTimeToPht(date, time, studentZone);
+    return p.time ? p.date + " · " + lessonClockLabel(p.time) + " PHT" : "Check the local date and time.";
+  };
   const dialogRef = useRef<HTMLDialogElement>(null);
   const saveInFlight = useRef(false);
   const [open, setOpen] = useState(false);
@@ -444,6 +454,10 @@ export default function LessonActions({
               unexpectedResolution ===
                 "rescheduled")) && (
             <div className="mt-5">
+              <p className="mb-3 rounded-xl bg-[#EFF4EC] p-3 text-sm text-[#355642]" aria-live="polite">
+                Enter the student’s local date and time{studentZone ? " (" + studentZone + ")" : ""}.
+                {studentZone && lessonTime && lessonDate && <span className="block mt-1">Teacher: {preview(lessonDate,lessonTime)}</span>}
+              </p>
               <label
                 htmlFor={`lesson-date-${lessonId}`}
                 className="
@@ -499,6 +513,7 @@ export default function LessonActions({
               </label>
 
               <input
+                aria-label={"New lesson time in " + (studentZone || "student local time")}
                 id={`lesson-time-${lessonId}`}
                 type="time"
                 value={lessonTime}

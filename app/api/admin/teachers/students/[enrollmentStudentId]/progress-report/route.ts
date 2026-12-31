@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { access } from "@/lib/reports/teacherAccess";
 import { englishFields, hasTranslation,readTerm } from "@/lib/reports/termAssessment";
 import { NextResponse } from "next/server";
@@ -19,7 +21,7 @@ export async function GET(_r:Request,{params}:Params) {
   const person=participant.data;
   const student=Array.isArray(person.students)?person.students[0]:person.students;
   const pkg=Array.isArray(person.enrollments)?person.enrollments[0]:person.enrollments;
-  const lessons=await db.from("lessons").select("material,lesson_date").eq("student_id",person.student_id).eq("enrollment_id",person.enrollment_id).eq("attendance_status","completed").order("lesson_date");
+  const lessons=await readAllPages((pageStart, pageEnd) => db.from("lessons").select("material,lesson_date", { count: "exact" }).eq("student_id",person.student_id).eq("enrollment_id",person.enrollment_id).eq("attendance_status","completed").order("lesson_date").order("id", { ascending: true }).range(pageStart, pageEnd));
   if(lessons.error) return NextResponse.json({error:"Unable to load package materials."},{status:500});
   const materials=[...new Set(lessons.data.map(lesson=>lesson.material?.trim()).filter(Boolean))];
   const defaults={format:"conversation-v1",studentName:student?.preferred_name||student?.full_name||"",packageName:pkg?.package_name||pkg?.enrollment_number||"",book:materials.join(", ")};

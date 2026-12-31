@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import {createClient} from "@/lib/supabase/server";
 import {createAdminClient} from "@/lib/supabase/admin";
 import {regular,dated,type Lesson} from "./calendar";
@@ -20,9 +22,9 @@ export async function GET(req:Request){
     const today=new Date(now.getTime()+480*60000).toISOString().slice(0,10);
     const [target,hours,assigned]=await Promise.all([
       admin.from("profiles").select("id").eq("id",id).eq("status","active").eq("role","teacher").single(),
-      admin.from("teacher_availability").select("day_of_week,start_time,end_time",{count:"exact"}).eq("teacher_id",id),
-      admin.from("teacher_assignments").select("enrollment_student_id",{count:"exact"})
-        .eq("teacher_id",id).eq("status","active").or("end_date.is.null,end_date.gte."+(start||today))
+      readAllPages((pageStart, pageEnd) => admin.from("teacher_availability").select("day_of_week,start_time,end_time",{count:"exact"}).eq("teacher_id",id).order("id", { ascending: true }).range(pageStart, pageEnd)),
+      readAllPages((pageStart, pageEnd) => admin.from("teacher_assignments").select("enrollment_student_id",{count:"exact"})
+        .eq("teacher_id",id).eq("status","active").or("end_date.is.null,end_date.gte."+(start||today)).order("id", { ascending: true }).range(pageStart, pageEnd))
     ]);
     if(!target.data)return fail(404);
     if(!hours.data||hours.data.length!==hours.count||!assigned.data||assigned.count!==assigned.data.length)return fail(500);
@@ -37,27 +39,27 @@ export async function GET(req:Request){
       lessons.push({date:t.lesson_date,time:t.schedule_time,zone:tz,duration:t.duration});
     }
     if(start){
-      const exams=await admin.from("assessment_bookings").select("assessment_date,assessment_time",{count:"exact"})
-        .eq("teacher_id",id).in("status",["confirmed","completed","no_show"]).gte("assessment_date",shift(-2)).lte("assessment_date",shift(8));
+      const exams=await readAllPages((pageStart, pageEnd) => admin.from("assessment_bookings").select("assessment_date,assessment_time",{count:"exact"})
+        .eq("teacher_id",id).in("status",["confirmed","completed","no_show"]).gte("assessment_date",shift(-2)).lte("assessment_date",shift(8)).order("id", { ascending: true }).range(pageStart, pageEnd));
       if(!exams.data||exams.count!==exams.data.length)return fail(500);
       for(const e of exams.data)lessons.push({date:e.assessment_date,time:e.assessment_time,zone:"Asia/Manila",duration:30,hidden:true});
-      const subs=await admin.from("lessons").select(fields,{count:"exact"}).eq("substitute_teacher_id",id)
-        .gte("lesson_date",shift(-2)).lte("lesson_date",shift(8));
+      const subs=await readAllPages((pageStart, pageEnd) => admin.from("lessons").select(fields,{count:"exact"}).eq("substitute_teacher_id",id)
+        .gte("lesson_date",shift(-2)).lte("lesson_date",shift(8)).order("id", { ascending: true }).range(pageStart, pageEnd));
       if(!subs.data||subs.count!==subs.data.length)return fail(500);
       if(subs.data.length){
-        const {data:students}=await admin.from("students").select("id,timezone").in("id",subs.data.map(t=>t.student_id));
+        const {data:students}=await readAllPages((pageStart, pageEnd) => admin.from("students").select("id,timezone", { count: "exact" }).in("id",subs.data.map(t=>t.student_id)).order("id", { ascending: true }).range(pageStart, pageEnd));
         for(const t of subs.data)collect(t,students?.find(s=>s.id===t.student_id)?.timezone);
       }
     }
     const bookings:Parameters<typeof regular>[1]=[];
     for(let i=0;i<ids.length;i+=60){
       const batch=ids.slice(i,i+60);
-      const {data:members}=await admin.from("enrollment_students")
-        .select("id,enrollment_id,student_id,students(timezone),enrollments(lesson_duration,status)").in("id",batch);
+      const {data:members}=await readAllPages((pageStart, pageEnd) => admin.from("enrollment_students")
+        .select("id,enrollment_id,student_id,students(timezone),enrollments(lesson_duration,status)", { count: "exact" }).in("id",batch).order("id", { ascending: true }).range(pageStart, pageEnd));
       if(!members||members.length!==batch.length)return fail(500);
       if(start){
-        const actual=await admin.from("lessons").select(fields,{count:"exact"}).in("enrollment_id",members.map(m=>m.enrollment_id))
-          .gte("lesson_date",shift(-2)).lte("lesson_date",shift(8));
+        const actual=await readAllPages((pageStart, pageEnd) => admin.from("lessons").select(fields,{count:"exact"}).in("enrollment_id",members.map(m=>m.enrollment_id))
+          .gte("lesson_date",shift(-2)).lte("lesson_date",shift(8)).order("id", { ascending: true }).range(pageStart, pageEnd));
         if(!actual.data||actual.count!==actual.data.length)return fail(500);
         for(const t of actual.data){
           const m=members.find(v=>v.student_id===t.student_id&&v.enrollment_id===t.enrollment_id);
@@ -67,8 +69,8 @@ export async function GET(req:Request){
         }
         continue;
       }
-      const schedules=await admin.from("enrollment_schedules").select("enrollment_id,student_id,day_of_week,schedule_time",{count:"exact"})
-        .in("enrollment_id",members.map(m=>m.enrollment_id));
+      const schedules=await readAllPages((pageStart, pageEnd) => admin.from("enrollment_schedules").select("enrollment_id,student_id,day_of_week,schedule_time",{count:"exact"})
+        .in("enrollment_id",members.map(m=>m.enrollment_id)).order("id", { ascending: true }).range(pageStart, pageEnd));
       if(!schedules.data||schedules.count!==schedules.data.length)return fail(500);
       for(const m of members){
         const student=Array.isArray(m.students)?m.students[0]:m.students;

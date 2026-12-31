@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -34,31 +36,7 @@ function one<T>(value: T | T[] | null): T | null {
   return Array.isArray(value) ? value[0] ?? null : value;
 }
 
-function convertStudentTimeToPht(date: string, time: string | null, timezone: string | null) {
-  if (!time) return { date, time: null as string | null };
-  const zone = timezone || "Asia/Manila";
-  try {
-    const [y, mo, d] = date.split("-").map(Number);
-    const [h, mi, s = 0] = time.split(":").map(Number);
-    let guess = Date.UTC(y, mo - 1, d, h, mi, s);
-    const source = new Intl.DateTimeFormat("en-US", {
-      timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
-      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
-    });
-    const parts = source.formatToParts(new Date(guess));
-    const part = (type: string) => Number(parts.find((p) => p.type === type)?.value || 0);
-    const represented = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"));
-    const actual = guess - (represented - guess);
-    const pht = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit",
-      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-    }).formatToParts(new Date(actual));
-    const p = (type: string) => pht.find((x) => x.type === type)?.value || "";
-    return { date: `${p("year")}-${p("month")}-${p("day")}`, time: `${p("hour")}:${p("minute")}` };
-  } catch {
-    return { date, time: time.slice(0, 5) };
-  }
-}
+import { convertStudentTimeToPht } from "@/lib/lessonClock";
 
 export async function GET() {
   try {
@@ -77,24 +55,24 @@ export async function GET() {
       return NextResponse.json({ error: "Only active teachers can access My Students." }, { status: 403 });
     }
 
-    const { data: assignments, error: assignmentError } = await admin
+    const { data: assignments, error: assignmentError } = await readAllPages((pageStart, pageEnd) => admin
       .from("teacher_assignments")
-      .select("id, enrollment_student_id, start_date, end_date, status")
+      .select("id, enrollment_student_id, start_date, end_date, status", { count: "exact" })
       .eq("teacher_id", user.id)
-      .eq("status", "active");
+      .eq("status", "active").order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (assignmentError) return NextResponse.json({ error: assignmentError.message }, { status: 500 });
     const ids = Array.from(new Set((assignments || []).map((a) => a.enrollment_student_id).filter(Boolean)));
     if (!ids.length) return NextResponse.json({ teacher: { id: profile.id, full_name: profile.full_name }, students: [] });
 
-    const { data: participantData, error: participantError } = await admin
+    const { data: participantData, error: participantError } = await readAllPages((pageStart, pageEnd) => admin
       .from("enrollment_students")
       .select(`
         id, enrollment_id, student_id,
         students ( id, student_number, full_name, preferred_name, timezone ),
         enrollments ( id, package_name, status, number_of_lessons, lesson_duration, renewal_of, start_date, created_at )
-      `)
-      .in("id", ids);
+      `, { count: "exact" })
+      .in("id", ids).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (participantError) return NextResponse.json({ error: participantError.message }, { status: 500 });
     const assignedParticipants = (participantData || []) as EnrollmentStudentRow[];
@@ -102,14 +80,14 @@ export async function GET() {
 
     // Resolve renewals within each assigned student's enrollment chain.
     // An active renewal must wait while its previous term has lessons left.
-    const { data: ownerParticipantData, error: ownerParticipantError } = await admin
+    const { data: ownerParticipantData, error: ownerParticipantError } = await readAllPages((pageStart, pageEnd) => admin
       .from("enrollment_students")
       .select(`
         id, enrollment_id, student_id,
         students ( id, student_number, full_name, preferred_name, timezone ),
         enrollments ( id, package_name, status, number_of_lessons, lesson_duration, renewal_of, start_date, created_at )
-      `)
-      .in("student_id", studentIds);
+      `, { count: "exact" })
+      .in("student_id", studentIds).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (ownerParticipantError) {
       return NextResponse.json({ error: ownerParticipantError.message }, { status: 500 });
@@ -141,11 +119,11 @@ export async function GET() {
         }
       }
     }
-    const { data: lessons, error: lessonError } = await admin.from("lessons")
-      .select("id, enrollment_id, student_id, lesson_number, lesson_date, schedule_time, duration, attendance_status, consumes_lesson, resolution")
+    const { data: lessons, error: lessonError } = await readAllPages((pageStart, pageEnd) => admin.from("lessons")
+      .select("id, enrollment_id, student_id, lesson_number, lesson_date, schedule_time, duration, attendance_status, consumes_lesson, resolution", { count: "exact" })
       .in("enrollment_id", Array.from(reachableEnrollmentIds))
       .order("lesson_date", { ascending: true })
-      .order("schedule_time", { ascending: true });
+      .order("schedule_time", { ascending: true }).order("id", { ascending: true }).range(pageStart, pageEnd));
     if (lessonError) return NextResponse.json({ error: lessonError.message }, { status: 500 });
 
     const hasRemainingLessons = (participant: EnrollmentStudentRow) => {
@@ -218,12 +196,12 @@ export async function GET() {
     const participants = Array.from(resolvedByStudent.values());
     const enrollmentIds = Array.from(new Set(participants.map((p) => p.enrollment_id)));
 
-    const { data: schedules, error: scheduleError } = await admin.from("enrollment_schedules")
-      .select("id, enrollment_id, student_id, day_of_week, schedule_time")
+    const { data: schedules, error: scheduleError } = await readAllPages((pageStart, pageEnd) => admin.from("enrollment_schedules")
+      .select("id, enrollment_id, student_id, day_of_week, schedule_time", { count: "exact" })
       .in("enrollment_id", enrollmentIds)
       .in("student_id", studentIds)
       .order("day_of_week", { ascending: true })
-      .order("schedule_time", { ascending: true });
+      .order("schedule_time", { ascending: true }).order("id", { ascending: true }).range(pageStart, pageEnd));
     if (scheduleError) return NextResponse.json({ error: scheduleError.message }, { status: 500 });
 
     const nowParts = new Intl.DateTimeFormat("en-CA", {

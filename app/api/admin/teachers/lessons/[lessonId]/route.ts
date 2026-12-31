@@ -1,3 +1,6 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
+import { countConsumedEnrollmentLessons } from "@/lib/enrollmentLessonUsage";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -523,276 +526,7 @@ async function createAutomaticRolloverLesson(
   return rolloverLesson;
 }
 
-function convertStudentTimeToPhilippineTime(
-  lessonDate: string,
-  scheduleTime: string | null,
-  studentTimezone: string | null
-) {
-  if (!scheduleTime) {
-    return {
-      philippineDate: lessonDate,
-      philippineTime: null,
-      scheduledAtPhilippine: null,
-    };
-  }
-
-  const timezone =
-    studentTimezone || "Asia/Manila";
-
-  try {
-    const [year, month, day] =
-      lessonDate.split("-").map(Number);
-
-    const [hours, minutes, seconds = 0] =
-      scheduleTime.split(":").map(Number);
-
-    const formatter =
-      new Intl.DateTimeFormat("en-US", {
-        timeZone: timezone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23",
-      });
-
-    const utcTimestamp = Date.UTC(
-      year,
-      month - 1,
-      day,
-      hours,
-      minutes,
-      seconds
-    );
-
-    const parts =
-      formatter.formatToParts(
-        new Date(utcTimestamp)
-      );
-
-    const getPart = (type: string) =>
-      Number(
-        parts.find(
-          (part) => part.type === type
-        )?.value || 0
-      );
-
-    const timezoneYear =
-      getPart("year");
-
-    const timezoneMonth =
-      getPart("month");
-
-    const timezoneDay =
-      getPart("day");
-
-    const timezoneHour =
-      getPart("hour");
-
-    const timezoneMinute =
-      getPart("minute");
-
-    const timezoneSecond =
-      getPart("second");
-
-    const timezoneAsUtc =
-      Date.UTC(
-        timezoneYear,
-        timezoneMonth - 1,
-        timezoneDay,
-        timezoneHour,
-        timezoneMinute,
-        timezoneSecond
-      );
-
-    const offset =
-      timezoneAsUtc - utcTimestamp;
-
-    const actualUtcTimestamp =
-      utcTimestamp - offset;
-
-    const philippineFormatter =
-      new Intl.DateTimeFormat(
-        "en-CA",
-        {
-          timeZone: "Asia/Manila",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "numeric",
-          minute: "2-digit",
-          hourCycle: "h23",
-        }
-      );
-
-    const philippineParts =
-      philippineFormatter.formatToParts(
-        new Date(
-          actualUtcTimestamp
-        )
-      );
-
-    const getPhilippinePart = (
-      type: string
-    ) =>
-      philippineParts.find(
-        (part) =>
-          part.type === type
-      )?.value || "";
-
-    const philippineDate = [
-      getPhilippinePart("year"),
-      getPhilippinePart("month"),
-      getPhilippinePart("day"),
-    ].join("-");
-
-    const philippineTime = [
-      getPhilippinePart("hour"),
-      getPhilippinePart("minute"),
-    ].join(":");
-
-    return {
-      philippineDate,
-      philippineTime,
-      scheduledAtPhilippine:
-        `${philippineDate}T${philippineTime}:00`,
-    };
-  } catch (error) {
-    console.error(
-      "Timezone conversion error:",
-      {
-        lessonDate,
-        scheduleTime,
-        studentTimezone,
-        error,
-      }
-    );
-
-    return {
-      philippineDate:
-        lessonDate,
-      philippineTime:
-        scheduleTime.slice(0, 5),
-      scheduledAtPhilippine:
-        null,
-    };
-  }
-}
-
-function convertPhilippineTimeToStudentTime(
-  philippineDate: string,
-  philippineTime: string,
-  studentTimezone: string | null
-) {
-  const targetTimezone =
-    studentTimezone || "Asia/Manila";
-
-  try {
-    const [year, month, day] =
-      philippineDate.split("-").map(Number);
-
-    const [hours, minutes, seconds = 0] =
-      philippineTime.split(":").map(Number);
-
-    const manilaFormatter =
-      new Intl.DateTimeFormat("en-US", {
-        timeZone: "Asia/Manila",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23",
-      });
-
-    const wallClockAsUtc = Date.UTC(
-      year,
-      month - 1,
-      day,
-      hours,
-      minutes,
-      seconds
-    );
-
-    const manilaParts =
-      manilaFormatter.formatToParts(
-        new Date(wallClockAsUtc)
-      );
-
-    const getManilaPart = (type: string) =>
-      Number(
-        manilaParts.find(
-          (part) => part.type === type
-        )?.value || 0
-      );
-
-    const manilaAsUtc = Date.UTC(
-      getManilaPart("year"),
-      getManilaPart("month") - 1,
-      getManilaPart("day"),
-      getManilaPart("hour"),
-      getManilaPart("minute"),
-      getManilaPart("second")
-    );
-
-    const manilaOffset =
-      manilaAsUtc - wallClockAsUtc;
-
-    const actualUtcTimestamp =
-      wallClockAsUtc - manilaOffset;
-
-    const studentFormatter =
-      new Intl.DateTimeFormat("en-CA", {
-        timeZone: targetTimezone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "numeric",
-        minute: "2-digit",
-        hourCycle: "h23",
-      });
-
-    const studentParts =
-      studentFormatter.formatToParts(
-        new Date(actualUtcTimestamp)
-      );
-
-    const getStudentPart = (type: string) =>
-      studentParts.find(
-        (part) => part.type === type
-      )?.value || "";
-
-    return {
-      studentDate: [
-        getStudentPart("year"),
-        getStudentPart("month"),
-        getStudentPart("day"),
-      ].join("-"),
-      studentTime: [
-        getStudentPart("hour"),
-        getStudentPart("minute"),
-      ].join(":"),
-    };
-  } catch (error) {
-    console.error(
-      "Philippine-to-student timezone conversion error:",
-      {
-        philippineDate,
-        philippineTime,
-        studentTimezone,
-        error,
-      }
-    );
-
-    return {
-      studentDate: philippineDate,
-      studentTime: philippineTime.slice(0, 5),
-    };
-  }
-}
+import { convertStudentTimeToPhilippineTime, convertPhilippineTimeToStudentTime } from "@/lib/lessonClock";
 
 function timeToMinutes(
   time: string
@@ -1344,7 +1078,7 @@ async function getSubstituteTeachers(
 
 
 async function syncEnrollmentCompletionStatus(
-  supabase: any,
+  supabase: ReturnType<typeof createAdminClient>,
   enrollmentId: string
 ) {
   const { data: enrollment, error: enrollmentError } = await supabase
@@ -1360,17 +1094,11 @@ async function syncEnrollmentCompletionStatus(
   // Never overwrite an explicitly cancelled enrollment.
   if (enrollment.status === "cancelled") return enrollment.status;
 
-  const { count, error: countError } = await supabase
-    .from("lessons")
-    .select("id", { count: "exact", head: true })
-    .eq("enrollment_id", enrollmentId)
-    .eq("consumes_lesson", true);
-
-  if (countError) {
-    throw new Error(`Unable to count consumed enrollment lessons: ${countError.message}`);
-  }
-
-  const consumedLessons = count ?? 0;
+  const usage = await readAllPages((from,to) => supabase.from("lessons")
+    .select("id, consumes_lesson, attendance_status, resolution", {count:"exact"})
+    .eq("enrollment_id",enrollmentId).order("id").range(from,to));
+  if (usage.error || !usage.data) throw new Error("Unable to verify enrollment usage.");
+  const consumedLessons = countConsumedEnrollmentLessons(usage.data);
   const packageLessons = Number(enrollment.number_of_lessons ?? 0);
   const nextStatus = packageLessons > 0 && consumedLessons >= packageLessons
     ? "completed"

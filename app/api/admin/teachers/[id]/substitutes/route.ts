@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -87,18 +89,18 @@ async function authorizeOwner() {
 }
 
 async function loadMatchingLessons(admin: ReturnType<typeof createAdminClient>, date: string, time: string) {
-  const { data: lessons, error } = await admin
+  const { data: lessons, error } = await readAllPages((pageStart, pageEnd) => admin
     .from("lessons")
-    .select("id, enrollment_id, student_id, lesson_number, lesson_date, schedule_time, duration, attendance_status, substitute_teacher_id")
+    .select("id, enrollment_id, student_id, lesson_number, lesson_date, schedule_time, duration, attendance_status, substitute_teacher_id", { count: "exact" })
     .gte("lesson_date", addDays(date, -1))
     .lte("lesson_date", addDays(date, 1))
-    .eq("attendance_status", "scheduled");
+    .eq("attendance_status", "scheduled").order("id", { ascending: true }).range(pageStart, pageEnd));
   if (error) throw new Error(error.message);
 
   const rows = (lessons || []) as LessonRow[];
   const studentIds = [...new Set(rows.map((lesson) => lesson.student_id).filter(Boolean))] as string[];
   const { data: students, error: studentsError } = studentIds.length
-    ? await admin.from("students").select("id, student_number, full_name, preferred_name, timezone").in("id", studentIds)
+    ? await readAllPages((pageStart, pageEnd) => admin.from("students").select("id, student_number, full_name, preferred_name, timezone", { count: "exact" }).in("id", studentIds).order("id", { ascending: true }).range(pageStart, pageEnd))
     : { data: [], error: null };
   if (studentsError) throw new Error(studentsError.message);
   const studentMap = new Map((students || []).map((student) => [student.id, student]));
@@ -126,8 +128,8 @@ async function teacherCanTakeSlot(
   const end = start + duration;
 
   const [{ data: regular, error: regularError }, { data: additional, error: additionalError }] = await Promise.all([
-    admin.from("teacher_availability").select("day_of_week, start_time, end_time").eq("teacher_id", teacherId).eq("day_of_week", day),
-    admin.from("teacher_sub_availability").select("availability_date, start_time, end_time").eq("teacher_id", teacherId).eq("availability_date", date),
+    readAllPages((pageStart, pageEnd) => admin.from("teacher_availability").select("day_of_week, start_time, end_time", { count: "exact" }).eq("teacher_id", teacherId).eq("day_of_week", day).order("id", { ascending: true }).range(pageStart, pageEnd)),
+    readAllPages((pageStart, pageEnd) => admin.from("teacher_sub_availability").select("availability_date, start_time, end_time", { count: "exact" }).eq("teacher_id", teacherId).eq("availability_date", date).order("id", { ascending: true }).range(pageStart, pageEnd)),
   ]);
   if (regularError) throw new Error(regularError.message);
   if (additionalError) throw new Error(additionalError.message);
@@ -143,17 +145,17 @@ async function enrichCandidates(admin: ReturnType<typeof createAdminClient>, mat
   const studentIds = [...new Set(matches.map(({ lesson }) => lesson.student_id).filter(Boolean))] as string[];
 
   const { data: enrollmentStudents } = enrollmentIds.length && studentIds.length
-    ? await admin.from("enrollment_students").select("id, enrollment_id, student_id").in("enrollment_id", enrollmentIds).in("student_id", studentIds)
+    ? await readAllPages((pageStart, pageEnd) => admin.from("enrollment_students").select("id, enrollment_id, student_id", { count: "exact" }).in("enrollment_id", enrollmentIds).in("student_id", studentIds).order("id", { ascending: true }).range(pageStart, pageEnd))
     : { data: [] };
 
   const esMap = new Map((enrollmentStudents || []).map((row) => [`${row.enrollment_id}:${row.student_id}`, row.id]));
   const esIds = [...new Set((enrollmentStudents || []).map((row) => row.id))];
   const { data: assignments } = esIds.length
-    ? await admin.from("teacher_assignments").select("enrollment_student_id, teacher_id, status, start_date, end_date").in("enrollment_student_id", esIds).eq("status", "active")
+    ? await readAllPages((pageStart, pageEnd) => admin.from("teacher_assignments").select("enrollment_student_id, teacher_id, status, start_date, end_date", { count: "exact" }).in("enrollment_student_id", esIds).eq("status", "active").order("id", { ascending: true }).range(pageStart, pageEnd))
     : { data: [] };
   const teacherIds = [...new Set((assignments || []).map((row) => row.teacher_id))];
   const { data: teachers } = teacherIds.length
-    ? await admin.from("profiles").select("id, full_name, teacher_number").in("id", teacherIds)
+    ? await readAllPages((pageStart, pageEnd) => admin.from("profiles").select("id, full_name, teacher_number", { count: "exact" }).in("id", teacherIds).order("id", { ascending: true }).range(pageStart, pageEnd))
     : { data: [] };
   const teacherMap = new Map((teachers || []).map((teacher) => [teacher.id, teacher]));
 
@@ -204,17 +206,17 @@ export async function GET(request: Request, context: RouteContext) {
     }
 
     if (startDate && endDate) {
-      const { data: lessons, error } = await auth.admin
+      const { data: lessons, error } = await readAllPages((pageStart, pageEnd) => auth.admin
         .from("lessons")
-        .select("id, enrollment_id, student_id, lesson_number, lesson_date, schedule_time, duration, attendance_status, substitute_teacher_id")
+        .select("id, enrollment_id, student_id, lesson_number, lesson_date, schedule_time, duration, attendance_status, substitute_teacher_id", { count: "exact" })
         .eq("substitute_teacher_id", teacherId)
         .gte("lesson_date", addDays(startDate, -1))
-        .lte("lesson_date", addDays(endDate, 1));
+        .lte("lesson_date", addDays(endDate, 1)).order("id", { ascending: true }).range(pageStart, pageEnd));
       if (error) throw new Error(error.message);
       const rows = (lessons || []) as LessonRow[];
       const studentIds = [...new Set(rows.map((row) => row.student_id).filter(Boolean))] as string[];
       const { data: students } = studentIds.length
-        ? await auth.admin.from("students").select("id, student_number, full_name, preferred_name, timezone").in("id", studentIds)
+        ? await readAllPages((pageStart, pageEnd) => auth.admin.from("students").select("id, student_number, full_name, preferred_name, timezone", { count: "exact" }).in("id", studentIds).order("id", { ascending: true }).range(pageStart, pageEnd))
         : { data: [] };
       const studentMap = new Map((students || []).map((student) => [student.id, student]));
       const assignments = rows.flatMap((lesson) => {
@@ -269,18 +271,18 @@ export async function POST(request: Request, context: RouteContext) {
     const canTake = await teacherCanTakeSlot(auth.admin, teacherId, date, time, selected.lesson.duration);
     if (!canTake) return NextResponse.json({ error: "This teacher is not available for the complete lesson at the selected date and time." }, { status: 400 });
 
-    const { data: existing, error: existingError } = await auth.admin
+    const { data: existing, error: existingError } = await readAllPages((pageStart, pageEnd) => auth.admin
       .from("lessons")
-      .select("id, lesson_date, schedule_time, student_id")
+      .select("id, lesson_date, schedule_time, student_id", { count: "exact" })
       .eq("substitute_teacher_id", teacherId)
       .neq("id", lessonId)
       .gte("lesson_date", addDays(date, -1))
-      .lte("lesson_date", addDays(date, 1));
+      .lte("lesson_date", addDays(date, 1)).order("id", { ascending: true }).range(pageStart, pageEnd));
     if (existingError) throw new Error(existingError.message);
 
     const existingStudentIds = [...new Set((existing || []).map((row) => row.student_id).filter(Boolean))] as string[];
     const { data: existingStudents } = existingStudentIds.length
-      ? await auth.admin.from("students").select("id, timezone").in("id", existingStudentIds)
+      ? await readAllPages((pageStart, pageEnd) => auth.admin.from("students").select("id, timezone", { count: "exact" }).in("id", existingStudentIds).order("id", { ascending: true }).range(pageStart, pageEnd))
       : { data: [] };
     const tzMap = new Map((existingStudents || []).map((student) => [student.id, student.timezone]));
     const doubleBooked = (existing || []).some((row) => {

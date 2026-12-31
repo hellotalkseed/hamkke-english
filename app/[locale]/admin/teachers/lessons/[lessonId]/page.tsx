@@ -1,5 +1,6 @@
 "use client";
 
+// Hamkke: verified schedule and package reads
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import TeacherLessonActions from "@/components/admin/TeacherLessonActions";
@@ -1160,7 +1161,7 @@ export default function LessonDetailsPage({
                 <p className="mt-2 font-medium text-[#2d2d2d]">
                   {formatDate(
                     lesson.lesson_date
-                  )}
+                  )} {lesson.schedule_time && <span> · {lesson.schedule_time.slice(0,5)} PHT</span>}
                 </p>
               </div>
 

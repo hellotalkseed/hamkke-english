@@ -1,3 +1,6 @@
+import { supportsDuration } from "@/lib/payroll/durations";
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { calculateLessonRates } from "@/lib/payroll/lessonRates";
 import { loadPayrollLessons } from "@/lib/payroll/loadPayrollLessons";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -91,7 +94,8 @@ function calculateCounts(
   for (const lesson of lessons) {
     const duration = Number(lesson.duration);
 
-    if (duration !== 25 && duration !== 50) {
+    // These six legacy columns are specific to 25/50. All durations are stored as exact lesson lines.
+  if (duration !== 25 && duration !== 50) {
       continue;
     }
 
@@ -191,8 +195,7 @@ function getTeachingMinutesBefore(
       );
 
       if (
-        duration !== 25 &&
-        duration !== 50
+        !supportsDuration(duration)
       ) {
         return total;
       }
@@ -300,8 +303,7 @@ export async function finalizeTeacherPayroll(
         );
 
         return (
-          duration === 25 ||
-          duration === 50
+          supportsDuration(duration)
         );
       });
 
@@ -329,17 +331,17 @@ export async function finalizeTeacherPayroll(
     const {
       data: conflicts,
       error: conflictsError,
-    } = await admin
+    } = await readAllPages((pageStart, pageEnd) => admin
       .from(
         "teacher_payroll_lessons"
       )
       .select(
-        "lesson_id, payroll_id"
+        "lesson_id, payroll_id", { count: "exact" }
       )
       .in(
         "lesson_id",
         lessonIds
-      );
+      ).order("lesson_id", { ascending: true }).range(pageStart, pageEnd));
 
     if (conflictsError) {
       throw new Error(

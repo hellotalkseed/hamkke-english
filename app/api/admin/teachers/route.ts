@@ -1,3 +1,6 @@
+import { payForDuration } from "@/lib/payroll/durations";
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -196,7 +199,7 @@ export async function GET() {
     const {
       data: profiles,
       error: teachersError,
-    } = await admin
+    } = await readAllPages((pageStart, pageEnd) => admin
       .from("profiles")
       .select(
         `
@@ -207,12 +210,12 @@ export async function GET() {
           created_at,
           teacher_number,
           avatar_path
-        `
+        `, { count: "exact" }
       )
       .eq("role", "teacher")
       .order("created_at", {
         ascending: true,
-      });
+      }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (teachersError) {
       console.error(
@@ -301,13 +304,13 @@ export async function GET() {
     const {
       data: assignments,
       error: assignmentsError,
-    } = await admin
+    } = await readAllPages((pageStart, pageEnd) => admin
       .from("teacher_assignments")
       .select(
         `
           teacher_id,
           enrollment_student_id
-        `
+        `, { count: "exact" }
       )
       .in(
         "teacher_id",
@@ -316,7 +319,7 @@ export async function GET() {
       .eq(
         "status",
         "active"
-      );
+      ).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (assignmentsError) {
       console.error(
@@ -356,15 +359,15 @@ export async function GET() {
         data,
         error:
           enrollmentStudentsError,
-      } = await admin
+      } = await readAllPages((pageStart, pageEnd) => admin
         .from("enrollment_students")
         .select(
-          "id, student_id"
+          "id, student_id", { count: "exact" }
         )
         .in(
           "id",
           enrollmentStudentIds
-        );
+        ).order("id", { ascending: true }).range(pageStart, pageEnd));
 
       if (
         enrollmentStudentsError
@@ -394,7 +397,7 @@ export async function GET() {
     const {
       data: lessons,
       error: lessonsError,
-    } = await admin
+    } = await readAllPages((pageStart, pageEnd) => admin
       .from("lessons")
       .select(
         `
@@ -403,12 +406,12 @@ export async function GET() {
           attendance_status,
           duration,
           lesson_date
-        `
+        `, { count: "exact" }
       )
       .in(
         "actual_teacher_id",
         teacherIds
-      );
+      ).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (lessonsError) {
       console.error(
@@ -688,29 +691,7 @@ export async function GET() {
               return total;
             }
 
-            if (
-              lesson.duration === 25
-            ) {
-              return (
-                total +
-                Number(
-                  applicableRate.rate_25
-                )
-              );
-            }
-
-            if (
-              lesson.duration === 50
-            ) {
-              return (
-                total +
-                Number(
-                  applicableRate.rate_50
-                )
-              );
-            }
-
-            return total;
+            return total + payForDuration(applicableRate,Number(lesson.duration));
           },
           0
         );

@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -61,7 +63,7 @@ export default async function PaymentsPage({
   const {
     data: payments,
     error,
-  } = await supabase
+  } = await readAllPages((pageStart, pageEnd) => supabase
     .from("payments")
     .select(`
       id,
@@ -83,10 +85,10 @@ export default async function PaymentsPage({
           preferred_name
         )
       )
-    `)
+    `, { count: "exact" })
     .order("payment_date", {
       ascending: false,
-    });
+    }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   const paymentRows =
     (payments ?? []) as unknown as PaymentRow[];

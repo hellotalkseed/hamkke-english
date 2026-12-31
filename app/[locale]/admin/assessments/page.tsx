@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import type { ContactDetails } from "@/lib/assessments/contactDetails";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -101,7 +103,7 @@ export default async function AssessmentsPage({
     redirect(`/${locale}/admin`);
   }
 
-  const { data: assessments, error: assessmentsError } = await admin
+  const { data: assessments, error: assessmentsError } = await readAllPages((pageStart, pageEnd) => admin
     .from("assessment_bookings")
     .select(`
       id,
@@ -129,9 +131,9 @@ export default async function AssessmentsPage({
       converted_student_id,
       converted_at,
       created_at
-    `)
+    `, { count: "exact" })
     .order("assessment_date", { ascending: false })
-    .order("assessment_time", { ascending: false });
+    .order("assessment_time", { ascending: false }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
   if (assessmentsError) {
     console.error("Error loading assessment bookings:", assessmentsError);
@@ -146,10 +148,10 @@ export default async function AssessmentsPage({
   let teacherRows: TeacherRow[] = [];
 
   if (teacherIds.length > 0) {
-    const { data: teachers, error: teachersError } = await admin
+    const { data: teachers, error: teachersError } = await readAllPages((pageStart, pageEnd) => admin
       .from("profiles")
-      .select("id, full_name")
-      .in("id", teacherIds);
+      .select("id, full_name", { count: "exact" })
+      .in("id", teacherIds).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (teachersError) {
       console.error("Error loading assessment teachers:", teachersError);

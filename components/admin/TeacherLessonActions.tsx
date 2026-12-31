@@ -1,5 +1,6 @@
 "use client";
 
+// Hamkke: verified schedule and package reads
 import { useState } from "react";
 import {
   CalendarClock,
@@ -478,10 +479,11 @@ export default function TeacherLessonActions({
                   text-[#6F8F72]
                 "
               >
-                New lesson time
+                New lesson time (PHT)
               </label>
 
               <input
+                aria-label="New lesson time in Philippine time"
                 id={`teacher-lesson-time-${lessonId}`}
                 type="time"
                 value={lessonTime}

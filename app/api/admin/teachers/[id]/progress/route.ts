@@ -1,3 +1,6 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
+import { lessonConsumesPackage } from "@/lib/enrollmentLessonUsage";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -215,13 +218,13 @@ export async function GET(
     const {
       data: rawAssignments,
       error: assignmentsError,
-    } = await dataClient
+    } = await readAllPages((pageStart, pageEnd) => dataClient
       .from("teacher_assignments")
       .select(
-        "id, enrollment_student_id, teacher_id, status"
+        "id, enrollment_student_id, teacher_id, status", { count: "exact" }
       )
       .eq("teacher_id", teacherId)
-      .eq("status", "active");
+      .eq("status", "active").order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (assignmentsError) {
       console.error(
@@ -316,13 +319,13 @@ export async function GET(
     const {
       data: rawEnrollmentStudents,
       error: enrollmentStudentsError,
-    } = await dataClient
+    } = await readAllPages((pageStart, pageEnd) => dataClient
       .from("enrollment_students")
-      .select("id, enrollment_id")
+      .select("id, enrollment_id", { count: "exact" })
       .in(
         "id",
         enrollmentStudentIds
-      );
+      ).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (enrollmentStudentsError) {
       console.error(
@@ -413,10 +416,10 @@ export async function GET(
     /* ACTUAL LESSON RECORDS                                                 */
     /* --------------------------------------------------------------------- */
 
-    const { data: packages, error: packagesError } = await dataClient
+    const { data: packages, error: packagesError } = await readAllPages((pageStart, pageEnd) => dataClient
       .from("enrollments")
-      .select("id, number_of_lessons")
-      .in("id", uniqueEnrollmentIds);
+      .select("id, number_of_lessons", { count: "exact" })
+      .in("id", uniqueEnrollmentIds).order("id", { ascending: true }).range(pageStart, pageEnd));
     if (packagesError) throw packagesError;
     if ((packages || []).length !== uniqueEnrollmentIds.length) {
       throw new Error("Incomplete enrollment progress data.");
@@ -430,31 +433,21 @@ export async function GET(
       attendance_status: string | null;
       resolution: string | null;
     }[] = [];
-    const pageSize = 500;
-    for (let offset = 0; ; offset += pageSize) {
-      const { data: rows, error } = await dataClient.from("lessons")
-        .select("id, enrollment_id, lesson_number, consumes_lesson, attendance_status, resolution")
+      {
+      const { data: rows, error } = await readAllPages((pageStart, pageEnd) => dataClient.from("lessons")
+        .select("id, enrollment_id, lesson_number, consumes_lesson, attendance_status, resolution", { count: "exact" })
         .in("enrollment_id", uniqueEnrollmentIds)
         .order("id", { ascending: true })
-        .range(offset, offset + pageSize - 1);
+        .range(pageStart, pageEnd));
       if (error) throw error;
       attendance.push(...(rows || []));
-      if (!rows || rows.length < pageSize) break;
     }
 
     // Match Overview exactly: attendance is the source of truth for usage.
     const progress = (packages || []).map((enrollment) => ({
       enrollment_id: enrollment.id,
       total: enrollment.number_of_lessons ?? 0,
-      consumed: attendance.filter((lesson) =>
-        lesson.enrollment_id === enrollment.id && (
-          lesson.attendance_status === "completed" ||
-          lesson.attendance_status === "no_show" ||
-          lesson.attendance_status === "late_cancellation" ||
-          (lesson.attendance_status === "unexpected_circumstance" &&
-           lesson.resolution === "counted_as_completed")
-        )
-      ).length,
+      consumed: attendance.filter(lesson => lesson.enrollment_id === enrollment.id && lessonConsumesPackage(lesson)).length,
     }));
 
     // Retain the existing lessons response for compatibility with other callers.

@@ -1,21 +1,21 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { scheduleInstant } from "./lessonRates";
 
 export async function loadPayrollLessons(admin: ReturnType<typeof createAdminClient>, teacherId: string) {
   const rows: Record<string, any>[] = [];
-  const pageSize = 500;
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await admin.from("lessons")
-      .select("id, enrollment_id, student_id, lesson_number, lesson_date, schedule_time, duration, attendance_status, consumes_lesson, resolution, actual_teacher_id")
-      .eq("actual_teacher_id", teacherId).order("id", { ascending: true }).range(offset, offset + pageSize - 1);
+  {
+    const { data, error } = await readAllPages((pageStart, pageEnd) => admin.from("lessons")
+      .select("id, enrollment_id, student_id, lesson_number, lesson_date, schedule_time, duration, attendance_status, consumes_lesson, resolution, actual_teacher_id", { count: "exact" })
+      .eq("actual_teacher_id", teacherId).order("id", { ascending: true }).range(pageStart, pageEnd));
     if (error) throw new Error(`Failed to load payroll lessons: ${error.message}`);
     rows.push(...(data ?? []));
-    if (!data || data.length < pageSize) break;
   }
   const ids = [...new Set(rows.map(row => row.student_id).filter(Boolean).map(String))];
   const zones = new Map<string, string>();
   for (let offset = 0; offset < ids.length; offset += 200) {
-    const { data, error } = await admin.from("students").select("id, timezone").in("id", ids.slice(offset, offset + 200));
+    const { data, error } = await readAllPages((pageStart, pageEnd) => admin.from("students").select("id, timezone", { count: "exact" }).in("id", ids.slice(offset, offset + 200)).order("id", { ascending: true }).range(pageStart, pageEnd));
     if (error) throw new Error(`Failed to load payroll timezones: ${error.message}`);
     for (const student of data ?? []) if (student.timezone) zones.set(String(student.id), String(student.timezone));
   }
@@ -45,12 +45,11 @@ export async function loadPayrollRows(
 ) {
   const rows: Record<string, any>[] = [];
   for (let start = 0; start < ids.length; start += 200) {
-    for (let offset = 0; ; offset += 500) {
-      const { data, error } = await admin.from(table).select(columns)
-        .in(key, ids.slice(start, start + 200)).order(orderKey, { ascending: true }).range(offset, offset + 499);
+    {
+      const { data, error } = await readAllPages((pageStart, pageEnd) => admin.from(table).select(columns, { count: "exact" })
+        .in(key, ids.slice(start, start + 200)).order(orderKey, { ascending: true }).range(pageStart, pageEnd));
       if (error) throw new Error(`Unable to load payroll history: ${error.message}`);
       rows.push(...(data ?? []));
-      if (!data || data.length < 500) break;
     }
   }
   return rows;

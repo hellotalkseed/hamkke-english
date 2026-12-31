@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -14,28 +16,28 @@ export async function GET() {
       return NextResponse.json({ error: "Only active teachers can access progress reports." }, { status: 403 });
     }
 
-    const { data: assignments, error: assignmentError } = await admin
+    const { data: assignments, error: assignmentError } = await readAllPages((pageStart, pageEnd) => admin
       .from("teacher_assignments")
-      .select("enrollment_student_id")
-      .eq("teacher_id", user.id);
+      .select("enrollment_student_id", { count: "exact" })
+      .eq("teacher_id", user.id).order("id", { ascending: true }).range(pageStart, pageEnd));
     if (assignmentError) throw assignmentError;
 
     const participantIds = [...new Set((assignments ?? []).map((a) => a.enrollment_student_id).filter(Boolean))];
     if (!participantIds.length) return NextResponse.json({ teacher: { full_name: profile.full_name }, items: [] });
 
-    const { data: participants, error: participantError } = await admin
+    const { data: participants, error: participantError } = await readAllPages((pageStart, pageEnd) => admin
       .from("enrollment_students")
-      .select("id, enrollment_id, student_id")
-      .in("id", participantIds);
+      .select("id, enrollment_id, student_id", { count: "exact" })
+      .in("id", participantIds).order("id", { ascending: true }).range(pageStart, pageEnd));
     if (participantError) throw participantError;
 
     const enrollmentIds = [...new Set((participants ?? []).map((p) => p.enrollment_id).filter(Boolean))];
     const studentIds = [...new Set((participants ?? []).map((p) => p.student_id).filter(Boolean))];
 
     const [{ data: enrollments, error: enrollmentError }, { data: students, error: studentError }, { data: reports, error: reportError }] = await Promise.all([
-      enrollmentIds.length ? admin.from("enrollments").select("id, enrollment_number, package_name, status").in("id", enrollmentIds) : Promise.resolve({ data: [], error: null }),
-      studentIds.length ? admin.from("students").select("id, student_number, full_name, preferred_name").in("id", studentIds) : Promise.resolve({ data: [], error: null }),
-      admin.from("progress_reports").select("id, enrollment_student_id, status, updated_at, completed_at").in("enrollment_student_id", participantIds),
+      enrollmentIds.length ? readAllPages((pageStart, pageEnd) => admin.from("enrollments").select("id, enrollment_number, package_name, status", { count: "exact" }).in("id", enrollmentIds).order("id", { ascending: true }).range(pageStart, pageEnd)) : Promise.resolve({ data: [], error: null }),
+      studentIds.length ? readAllPages((pageStart, pageEnd) => admin.from("students").select("id, student_number, full_name, preferred_name", { count: "exact" }).in("id", studentIds).order("id", { ascending: true }).range(pageStart, pageEnd)) : Promise.resolve({ data: [], error: null }),
+      readAllPages((pageStart, pageEnd) => admin.from("progress_reports").select("id, enrollment_student_id, status, updated_at, completed_at", { count: "exact" }).in("enrollment_student_id", participantIds).order("id", { ascending: true }).range(pageStart, pageEnd)),
     ]);
     if (enrollmentError) throw enrollmentError;
     if (studentError) throw studentError;

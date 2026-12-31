@@ -1,3 +1,5 @@
+// Hamkke: verified schedule and package reads
+import { readAllPages } from "@/lib/readAllPages";
 import { NextResponse } from "next/server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -152,14 +154,14 @@ export async function GET(request: Request) {
     const {
       data: teachers,
       error: teachersError,
-    } = await admin
+    } = await readAllPages((pageStart, pageEnd) => admin
       .from("profiles")
-      .select("id, full_name, teacher_number")
+      .select("id, full_name, teacher_number", { count: "exact" })
       .eq("role", "teacher")
       .eq("status", "active")
       .order("full_name", {
         ascending: true,
-      });
+      }).order("id", { ascending: true }).range(pageStart, pageEnd));
 
     if (teachersError) {
       console.error(
