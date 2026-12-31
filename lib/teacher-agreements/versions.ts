@@ -41,4 +41,17 @@ export const TEACHER_AGREEMENT_V1_1: TeacherAgreementDefinition = {
   contentHash: hashAgreementContent(v1_1Content),
 };
 
-export const CURRENT_TEACHER_AGREEMENT = TEACHER_AGREEMENT_V1_1;
+const v1_2Content = loadAgreementContent("v1.2.md");
+if (hashAgreementContent(v1_2Content) !== "ab9c6a4a8c11e875f855f5ead81a5adbfa7d256e73e89a95e2cf3ed56ccb5db6") {
+  throw new Error("Teacher Agreement v1.2 source does not match its released content.");
+}
+
+export const TEACHER_AGREEMENT_V1_2: TeacherAgreementDefinition = {
+  version: "1.2",
+  frameworkVersion: TEACHER_AGREEMENT_V1_1.frameworkVersion,
+  policyVersion: TEACHER_AGREEMENT_V1_1.policyVersion,
+  content: v1_2Content,
+  contentHash: hashAgreementContent(v1_2Content),
+};
+
+export const CURRENT_TEACHER_AGREEMENT = TEACHER_AGREEMENT_V1_2;
