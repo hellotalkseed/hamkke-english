@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireOwnerDataClient } from "@/lib/supabase/owner-data";
 import SearchFilters from "./SearchFilters";
+import { lessonConsumesPackage } from "@/lib/enrollmentLessonUsage";
 
 interface OverviewPageProps {
   params: Promise<{
@@ -441,33 +442,34 @@ export default async function OverviewPage({
   /* LESSONS                                                                 */
   /* ----------------------------------------------------------------------- */
 
-  const {
-    data: lessons,
-    error: lessonsError,
-  } = await supabase
-    .from("lessons")
-    .select(`
-      id,
-      enrollment_id,
-      student_id,
-      consumes_lesson,
-      attendance_status,
-      resolution
-    `);
+  // Count the shared package once, across all participants. Continue even
+  // after a short page because the server may cap the requested page size.
+  const usedByEnrollment = new Map<string, number>();
+  let afterLessonId = "";
+  while (true) {
+    let query = supabase
+      .from("lessons")
+      .select("id, enrollment_id, student_id, consumes_lesson, attendance_status, resolution")
+      .order("id", { ascending: true })
+      .limit(500);
+    if (afterLessonId) query = query.gt("id", afterLessonId);
 
-  if (lessonsError) {
-    console.error(
-      "Error loading overview lessons:",
-      lessonsError
-    );
-
-    throw new Error(
-      "Unable to load overview lessons."
-    );
+    const { data, error } = await query;
+    if (error || !data) {
+      console.error("Error loading overview lessons:", error);
+      throw new Error("Unable to load overview lessons.");
+    }
+    const batch = data as LessonRow[];
+    if (!batch.length) break;
+    for (const lesson of batch) {
+      if (!lessonConsumesPackage(lesson)) continue;
+      const key = lesson.enrollment_id;
+      usedByEnrollment.set(key, (usedByEnrollment.get(key) ?? 0) + 1);
+    }
+    const last = batch[batch.length - 1].id;
+    if (!last || last === afterLessonId) throw new Error("Unable to advance lesson page.");
+    afterLessonId = last;
   }
-
-  const lessonRows =
-    (lessons ?? []) as LessonRow[];
 
   /* ----------------------------------------------------------------------- */
   /* ENROLLMENT SCHEDULES                                                    */
@@ -595,60 +597,8 @@ export default async function OverviewPage({
     );
   }
 
-  function getEnrollmentLessons(
-    enrollmentId: string
-  ) {
-    return lessonRows.filter(
-      (lesson) =>
-        lesson.enrollment_id ===
-        enrollmentId
-    );
-  }
-
-  function getAttendanceConsumedLessons(
-    enrollmentId: string
-  ) {
-    const lessons =
-      getEnrollmentLessons(
-        enrollmentId
-      );
-
-    const completedLessons =
-      lessons.filter(
-        (lesson) =>
-          lesson.attendance_status ===
-          "completed"
-      ).length;
-
-    const noShowLessons =
-      lessons.filter(
-        (lesson) =>
-          lesson.attendance_status ===
-          "no_show"
-      ).length;
-
-    const lateCancellationLessons =
-      lessons.filter(
-        (lesson) =>
-          lesson.attendance_status ===
-          "late_cancellation"
-      ).length;
-
-    const countedUnexpectedLessons =
-      lessons.filter(
-        (lesson) =>
-          lesson.attendance_status ===
-            "unexpected_circumstance" &&
-          lesson.resolution ===
-            "counted_as_completed"
-      ).length;
-
-    return (
-      completedLessons +
-      noShowLessons +
-      lateCancellationLessons +
-      countedUnexpectedLessons
-    );
+  function getAttendanceConsumedLessons(enrollmentId: string) {
+    return usedByEnrollment.get(enrollmentId) ?? 0;
   }
 
   function getRemainingLessons(
