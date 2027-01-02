@@ -861,102 +861,31 @@ export default async function OverviewPage({
   /* CURRENT DATE                                                            */
   /* ----------------------------------------------------------------------- */
 
-  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (key: string) => parts.find(p => p.type === key)!.value;
+  const currentYear = Number(part("year"));
+  const currentMonth = Number(part("month")) - 1;
+  const todayPhp = [part("year"), part("month"), part("day")].join("-");
 
-  const currentYear =
-    now.getFullYear();
-
-  const currentMonth =
-    now.getMonth();
-
-  /* ----------------------------------------------------------------------- */
-  /* PHP AMOUNT                                                              */
-  /* ----------------------------------------------------------------------- */
-
-  function getPhpAmount(
-    payment: PaymentRow
-  ) {
-    const value = Number(
-      payment.amount_php ?? 0
-    );
-
-    return Number.isFinite(value)
-      ? value
-      : 0;
+  // The query returns paid payments. Sum centavos before formatting.
+  const monthlyCents = Array<number>(12).fill(0);
+  let totalCents = 0;
+  for (const payment of paymentRows) {
+    const date = payment.payment_date;
+    const amount = Number(payment.amount_php);
+    if (!Number.isFinite(amount) || (date && date > todayPhp)) continue;
+    const cents = Math.round(amount * 100);
+    totalCents += cents;
+    if (!date || !date.startsWith(currentYear + "-")) continue;
+    const month = Number(date.slice(5, 7)) - 1;
+    if (month >= 0 && month < 12) monthlyCents[month] += cents;
   }
-
-  /* ----------------------------------------------------------------------- */
-  /* ACCUMULATED INCOME                                                      */
-  /* ----------------------------------------------------------------------- */
-
-  const accumulatedPhp =
-    paymentRows.reduce(
-      (total, payment) =>
-        total + getPhpAmount(payment),
-      0
-    );
-
-  /* ----------------------------------------------------------------------- */
-  /* CURRENT MONTH INCOME                                                    */
-  /* ----------------------------------------------------------------------- */
-
-  const monthlyPhp =
-    paymentRows
-      .filter((payment) => {
-        if (!payment.payment_date) {
-          return false;
-        }
-
-        const date = new Date(
-          `${payment.payment_date}T00:00:00`
-        );
-
-        return (
-          date.getFullYear() ===
-            currentYear &&
-          date.getMonth() ===
-            currentMonth
-        );
-      })
-      .reduce(
-        (total, payment) =>
-          total + getPhpAmount(payment),
-        0
-      );
-
-  /* ----------------------------------------------------------------------- */
-  /* YEARLY GRAPH DATA                                                       */
-  /* ----------------------------------------------------------------------- */
-
-  const monthlyIncome =
-    Array.from(
-      { length: 12 },
-      (_, month) => {
-        return paymentRows
-          .filter((payment) => {
-            if (!payment.payment_date) {
-              return false;
-            }
-
-            const date = new Date(
-              `${payment.payment_date}T00:00:00`
-            );
-
-            return (
-              date.getFullYear() ===
-                currentYear &&
-              date.getMonth() ===
-                month
-            );
-          })
-          .reduce(
-            (total, payment) =>
-              total +
-              getPhpAmount(payment),
-            0
-          );
-      }
-    );
+  const accumulatedPhp = totalCents / 100;
+  const yearlyPhp = monthlyCents.reduce((sum, value) => sum + value, 0) / 100;
+  const monthlyIncome = monthlyCents.map(value => value / 100);
+  const monthlyPhp = monthlyIncome[currentMonth];
 
   const graphMax = Math.max(
     ...monthlyIncome,
@@ -1274,7 +1203,7 @@ export default async function OverviewPage({
               className="
                 mt-4
                 grid
-                grid-cols-2
+                grid-cols-1 sm:grid-cols-2
                 gap-8
               "
             >
@@ -1319,44 +1248,85 @@ export default async function OverviewPage({
                 </p>
               </div>
 
-              <div>
-                <p
-                  className="
-                    font-sans
-                    text-[10px]
-                    uppercase
-                    tracking-[0.12em]
-                    text-[#8A8A84]
-                  "
-                >
-                  Accumulated income
-                </p>
+              <div className="space-y-5">
+                <div>
+                  <p
+                    className="
+                      font-sans
+                      text-[10px]
+                      uppercase
+                      tracking-[0.12em]
+                      text-[#8A8A84]
+                    "
+                  >
+                    Year-to-date income
+                  </p>
 
-                <p
-                  className="
-                    mt-2
-                    font-serif
-                    text-[30px]
-                    leading-none
-                    tracking-[-0.025em]
-                    sm:text-[34px]
-                  "
-                >
-                  {formatMoney(
-                    accumulatedPhp
-                  )}
-                </p>
+                  <p
+                    className="
+                      mt-2
+                      font-serif
+                      text-[30px]
+                      leading-none
+                      tracking-[-0.025em]
+                      sm:text-[34px]
+                    "
+                  >
+                    {formatMoney(
+                      yearlyPhp
+                    )}
+                  </p>
 
-                <p
-                  className="
-                    mt-2
-                    font-serif
-                    text-[13px]
-                    text-[#918E87]
-                  "
-                >
-                  PHP received
-                </p>
+                  <p
+                    className="
+                      mt-2
+                      font-serif
+                      text-[13px]
+                      text-[#918E87]
+                    "
+                  >
+                    January 1 to today, {currentYear}
+                  </p>
+                </div>
+                <div>
+                  <p
+                    className="
+                      font-sans
+                      text-[10px]
+                      uppercase
+                      tracking-[0.12em]
+                      text-[#8A8A84]
+                    "
+                  >
+                    All-time income
+                  </p>
+
+                  <p
+                    className="
+                      mt-2
+                      font-serif
+                      text-[30px]
+                      leading-none
+                      tracking-[-0.025em]
+                      sm:text-[34px]
+                    "
+                  >
+                    {formatMoney(
+                      accumulatedPhp
+                    )}
+                  </p>
+
+                  <p
+                    className="
+                      mt-2
+                      font-serif
+                      text-[13px]
+                      text-[#918E87]
+                    "
+                  >
+                    Since the first payment
+                  </p>
+                </div>
               </div>
             </div>
 
