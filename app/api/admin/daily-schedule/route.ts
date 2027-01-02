@@ -547,6 +547,45 @@ export async function GET(request: Request) {
       })
       .sort((a, b) => a.pht_time.localeCompare(b.pht_time));
 
+    // Welcome highlights use the same Manila schedule as the owner's daily view.
+    if (new URL(request.url).searchParams.get("welcome") === "1") {
+      const reply = (moment: string | null) => NextResponse.json({moment}, {headers:{"Cache-Control":"private, no-store"}});
+      const teacher = "8e03f361-ba0d-4c4a-8f19-8807c3c73fff";
+      const today = new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+      if (date !== today || !teachers.some(t=>t.id===teacher)) return reply(null);
+      const [first, trials] = await Promise.all([
+        admin.from("assessment_bookings").select("created_at")
+          .gte("created_at",date.slice(0,4)+"-01-01T00:00:00+08:00")
+          .order("created_at",{ascending:true}).limit(1),
+        admin.from("assessment_bookings").select("id",{count:"exact",head:true})
+          .eq("teacher_id",teacher).gte("assessment_date",addDays(date,-1)).lte("assessment_date",addDays(date,1))
+          .eq("status","confirmed")
+      ]);
+      if (!first.error && first.data?.[0] && Date.parse(first.data[0].created_at)>=Date.parse(date+"T00:00:00+08:00")) return reply("first");
+      const mine=items.filter(x=>(x.substitute_teacher ?? x.regular_teacher)?.id===teacher);
+      if (!mine.length) {
+        const uncertain=lessonRows.some(l=>!l.student_id || !l.schedule_time || !studentMap.get(l.student_id)?.timezone)
+          || items.some(x=>!x.substitute_teacher && !x.regular_teacher);
+        return reply(!uncertain && !trials.error && trials.count===0 ? "quiet" : null);
+      }
+      const blocks=[...regularAvailability.filter(b=>b.day_of_week===getDayOfWeek(date)),...additionalAvailability]
+        .filter(b=>b.teacher_id===teacher);
+      const busy=mine.filter(x=>["scheduled","completed","late_cancellation","no_show"].includes(x.attendance_status))
+        .map(x=>[timeToMinutes(x.pht_time),timeToMinutes(x.pht_time)+x.duration]).sort((a,b)=>a[0]-b[0]);
+      const full=blocks.length>0 && blocks.every(b=>{
+        let cursor=timeToMinutes(b.start_time);
+        const end=timeToMinutes(b.end_time);
+        if(end<=cursor)return false;
+        for(const [from,to] of busy){
+          if(from>=end)break;
+          if(from-cursor>=25)return false;
+          cursor=Math.max(cursor,to);
+        }
+        return end-cursor<25;
+      });
+      return reply(full && busy.length ? "full" : null);
+    }
+
     return NextResponse.json({
       date,
       classes: items,
